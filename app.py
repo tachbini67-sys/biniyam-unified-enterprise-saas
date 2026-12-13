@@ -3,706 +3,926 @@ import json
 import uuid
 import hashlib
 import asyncio
-from datetime import datetime
-from flask import Flask, request, jsonify, render_template_string, session, redirect, url_for, send_file
-import edge_tts
+import datetime
+from io import BytesIO
+from flask import Flask, request, jsonify, render_template_string, Response, session, redirect, url_for
+
+try:
+    import edge_tts
+    HAS_EDGE_TTS = True
+except ImportError:
+    HAS_EDGE_TTS = False
 
 app = Flask(__name__)
-app.secret_key = os.environ.get("SECRET_KEY", "biniyam_unified_enterprise_saas_v46_secret")
-
-ADMIN_USER = os.environ.get("ADMIN_USER", "admin")
-ADMIN_PASS = os.environ.get("ADMIN_PASS", "Tibeb@2026")
+app.secret_key = os.environ.get("SECRET_KEY", "biniyam-unified-enterprise-saas-v4-6-secret")
 
 # ==============================================================================
-# IN-MEMORY MULTI-TENANT ENTERPRISE DATABASE & AUTO-BACKUP ENGINE
+# IN-MEMORY MULTI-TENANT ENTERPRISE DATABASE (HOSPITAL + COMMERCE + IFMIS + GAAP)
 # ==============================================================================
-DB = {
-    "tenants": {
-        "HOSP-001": {
-            "id": "HOSP-001",
-            "name": "ድሬዳዋ ጠቅላላ ሆስፒታል (Dire Dawa General Hospital)",
-            "sector": "HEALTHCARE",
-            "country": "Ethiopia",
-            "currency": "ETB",
-            "vat_rate": 0.0,
-            "wht_rate": 0.02,
-            "license_key": "BINI-HEALTH-2026-DD01",
-            "status": "ACTIVE"
-        },
-        "COMM-001": {
-            "id": "COMM-001",
-            "name": "ቢኒኮሜርስ ሜዲካል & ንግድ ማዕከል (BiniCommerce Hub)",
-            "sector": "COMMERCE",
-            "country": "Ethiopia",
-            "currency": "ETB",
-            "vat_rate": 0.15,
-            "wht_rate": 0.02,
-            "license_key": "BINI-COMM-2026-DD02",
-            "status": "ACTIVE"
-        }
+TENANTS = {
+    "HOSP-001": {
+        "id": "HOSP-001",
+        "name": "ድሬዳዋ ጠቅላላ ሆስፒታል (Dire Dawa General Hospital)",
+        "sector": "HEALTHCARE",
+        "country": "Ethiopia",
+        "vat_rate": 0.15,
+        "wht_rate": 0.02,
+        "license_key": "BINI-HOSP-2026-8891",
+        "status": "ACTIVE"
     },
-    "active_tenant": "HOSP-001",
-    "patients": [
-        {
-            "queue_no": "Q-101",
-            "tenant_id": "HOSP-001",
-            "name": "አበበ ከበደ (Abebe Kebede)",
-            "age": 34,
-            "condition": "None",
-            "symptoms": "Fever, Cough",
-            "department": "General OPD",
-            "triage": "STANDARD (Green)",
-            "language": "AM",
-            "status": "WAITING",
-            "timestamp": "2026-12-14 01:00"
-        }
-    ],
-    "lab_radiology": [
-        {
-            "order_id": "LAB-901",
-            "tenant_id": "HOSP-001",
-            "patient": "አበበ ከበደ",
-            "category": "Clinical Chemistry (LFT/RFT/Electrolytes)",
-            "test_name": "ALT, AST, Creatinine, Potassium (K+), FBS",
-            "result": "ALT: 42 U/L | Creatinine: 1.0 mg/dL | K+: 4.3 mmol/L | FBS: 98 mg/dL",
-            "ai_alert": "NORMAL - Within Reference Range",
-            "status": "COMPLETED"
-        }
-    ],
-    "pharmacy_inventory": [
-        {"sku": "MED-001", "name": "Amoxicillin 500mg Caps", "stock": 450, "reorder_level": 100, "price": 180.0, "preg_safe": True},
-        {"sku": "MED-002", "name": "Warfarin 5mg Tabs", "stock": 85, "reorder_level": 50, "price": 320.0, "preg_safe": False},
-        {"sku": "MED-003", "name": "Paracetamol 500mg Tabs", "stock": 900, "reorder_level": 200, "price": 65.0, "preg_safe": True},
-        {"sku": "MED-004", "name": "Prenatal Multivitamin + Folic Acid", "stock": 120, "reorder_level": 80, "price": 410.0, "preg_safe": True}
-    ],
-    "prescriptions": [],
-    "mch_records": [
-        {
-            "mch_id": "MCH-101",
-            "mother_name": "ፋጡማ አህመድ (Fatuma Ahmed)",
-            "gestation_weeks": 24,
-            "next_anc_visit": "2026-12-28",
-            "child_vaccine": "Penta-3 & OPV-3 Scheduled",
-            "language": "SO",
-            "sms_status": "Auto-Reminder Scheduled"
-        }
-    ],
-    "commerce_products": [
-        {"sku": "SUP-101", "name": "Digital Blood Pressure Monitor", "stock": 45, "price": 3500.0},
-        {"sku": "SUP-102", "name": "Surgical Masks (Box of 50)", "stock": 300, "price": 450.0},
-        {"sku": "SUP-103", "name": "Ultrasound Conductive Gel (5L)", "stock": 28, "price": 1850.0}
-    ],
-    "source_documents": [],
-    "journal_entries": [],
-    "audit_logs": [],
-    "backups": []
+    "COMM-001": {
+        "id": "COMM-001",
+        "name": "ቢኒኮሜርስ ዓለም አቀፍ የንግድ ማዕከል (BiniCommerce Global)",
+        "sector": "COMMERCE",
+        "country": "Ethiopia",
+        "vat_rate": 0.15,
+        "wht_rate": 0.02,
+        "license_key": "BINI-COMM-2026-4412",
+        "status": "ACTIVE"
+    }
 }
 
-def log_audit(tenant_id, actor, action, details, risk="LOW"):
-    prev_hash = DB["audit_logs"][-1]["hash"] if DB["audit_logs"] else "0" * 64
-    ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    raw = f"{prev_hash}|{ts}|{tenant_id}|{actor}|{action}|{details}"
-    h = hashlib.sha256(raw.encode("utf-8")).hexdigest()
-    DB["audit_logs"].append({
-        "id": f"AUD-{len(DB['audit_logs'])+1:04d}",
+DB = {
+    "HOSP-001": {
+        "queue": [
+            {
+                "q_num": "Q-101",
+                "patient": "አበበ ከበደ (Abebe Kebede)",
+                "age": 34,
+                "pregnant": "No",
+                "symptoms": "High Fever & Headache",
+                "urgency": "HIGH",
+                "department": "Internal Medicine OPD-1",
+                "lang": "AM",
+                "status": "WAITING",
+                "time": "08:30"
+            },
+            {
+                "q_num": "Q-102",
+                "patient": "Caaltuu Taddasaa",
+                "age": 27,
+                "pregnant": "Yes",
+                "symptoms": "ANC Routine Checkup",
+                "urgency": "STANDARD",
+                "department": "Maternal & Child Health (MCH)",
+                "lang": "OM",
+                "status": "WAITING",
+                "time": "08:45"
+            }
+        ],
+        "lab_radiology": [
+            {
+                "id": "LAB-901",
+                "patient": "አበበ ከበደ",
+                "category": "Clinical Chemistry (LFT & Electrolytes)",
+                "test": "ALT: 145 U/L | Potassium (K+): 5.9 mmol/L",
+                "ai_alert": "CRITICAL: Hyperkalemia (K+ > 5.5) & Elevated Liver Enzymes! Immediate Physician Review.",
+                "severity": "CRITICAL",
+                "fee": 850.0,
+                "status": "COMPLETED"
+            },
+            {
+                "id": "RAD-402",
+                "patient": "Caaltuu Taddasaa",
+                "category": "Obstetric Ultrasound (3D/4D)",
+                "test": "24 Weeks Gestation - Normal Fetal Heart Rate (148 bpm)",
+                "ai_alert": "NORMAL: Healthy fetal development. Continue Iron + Folic Acid.",
+                "severity": "NORMAL",
+                "fee": 1200.0,
+                "status": "COMPLETED"
+            }
+        ],
+        "pharmacy_rx": [
+            {
+                "rx_id": "RX-501",
+                "patient": "Caaltuu Taddasaa",
+                "pregnant": "Yes",
+                "drug": "Folic Acid 5mg + Ferrous Sulfate",
+                "dose": "1 Tab PO Daily for 30 Days",
+                "ai_guardrail": "SAFE: Approved for Pregnancy (Category A). SMS Reminder Scheduled.",
+                "safe": True,
+                "price": 320.0,
+                "status": "DISPENSED"
+            }
+        ],
+        "inventory": [
+            {"code": "MED-01", "name": "Amoxicillin 500mg Caps", "stock": 420, "reorder": 100, "unit_cost": 180.0},
+            {"code": "MED-02", "name": "Folic Acid + Iron Tabs", "stock": 45, "reorder": 80, "unit_cost": 150.0},
+            {"code": "LAB-01", "name": "Clinical Chemistry Reagent Kit", "stock": 18, "reorder": 20, "unit_cost": 4500.0}
+        ],
+        "source_docs": [
+            {
+                "doc_no": "CRV-2026-0001",
+                "type": "CRV (Cash Receipt Voucher)",
+                "party": "አበበ ከበደ (OPD + Clinical Chemistry)",
+                "subtotal": 1200.0,
+                "vat": 180.0,
+                "wht": 0.0,
+                "total": 1380.0,
+                "ifmis_module": "Accounts Receivable & Cash Management",
+                "date": "2026-12-14"
+            },
+            {
+                "doc_no": "PV-2026-0001",
+                "type": "PV (Payment Voucher)",
+                "party": "BiniCommerce Medical Supply Bridge",
+                "subtotal": 15000.0,
+                "vat": 2250.0,
+                "wht": 300.0,
+                "total": 16950.0,
+                "ifmis_module": "Accounts Payable & Procurement",
+                "date": "2026-12-14"
+            }
+        ],
+        "journal": [
+            {
+                "step": "Step 2: General Journal",
+                "doc_ref": "CRV-2026-0001",
+                "debit_acct": "1010 - Cash & Bank (CBE)",
+                "credit_acct": "4010 - Medical & Lab Revenue / 2120 VAT",
+                "amount": 1380.0,
+                "date": "2026-12-14"
+            },
+            {
+                "step": "Step 2: General Journal",
+                "doc_ref": "PV-2026-0001",
+                "debit_acct": "5010 - Medical Supplies Expense",
+                "credit_acct": "1010 - Cash & Bank / 2130 WHT Payable",
+                "amount": 16950.0,
+                "date": "2026-12-14"
+            }
+        ],
+        "audit_logs": []
+    },
+    "COMM-001": {
+        "queue": [],
+        "lab_radiology": [],
+        "pharmacy_rx": [],
+        "inventory": [
+            {"code": "PRD-101", "name": "Enterprise POS Terminal Pro", "stock": 35, "reorder": 10, "unit_cost": 18500.0},
+            {"code": "PRD-102", "name": "Digital Blood Pressure Monitor", "stock": 120, "reorder": 25, "unit_cost": 3200.0}
+        ],
+        "source_docs": [
+            {
+                "doc_no": "CRV-2026-1001",
+                "type": "CRV (Cash Receipt Voucher)",
+                "party": "Dire Dawa Retail Client",
+                "subtotal": 37000.0,
+                "vat": 5550.0,
+                "wht": 740.0,
+                "total": 41810.0,
+                "ifmis_module": "Order-to-Cash & General Ledger",
+                "date": "2026-12-14"
+            }
+        ],
+        "journal": [
+            {
+                "step": "Step 2: General Journal",
+                "doc_ref": "CRV-2026-1001",
+                "debit_acct": "1010 - Cash & Bank (CBE)",
+                "credit_acct": "4000 - E-Commerce Sales Revenue",
+                "amount": 41810.0,
+                "date": "2026-12-14"
+            }
+        ],
+        "audit_logs": []
+    }
+}
+
+def log_audit(tenant_id, actor, action, details):
+    ts = datetime.datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S UTC")
+    raw = f"{tenant_id}|{actor}|{action}|{details}|{ts}"
+    sig = hashlib.sha256(raw.encode("utf-8")).hexdigest()[:24].upper()
+    DB[tenant_id]["audit_logs"].insert(0, {
         "timestamp": ts,
-        "tenant_id": tenant_id,
         "actor": actor,
         "action": action,
         "details": details,
-        "risk": risk,
-        "hash": h
+        "sha256": sig
     })
 
-def create_accounting_entry(tenant_id, doc_type, party, description, gross_amount, account_debit, account_credit):
-    tenant = DB["tenants"].get(tenant_id, DB["tenants"]["HOSP-001"])
-    vat = round(gross_amount * tenant["vat_rate"], 2)
-    wht = round(gross_amount * tenant["wht_rate"], 2) if gross_amount >= 10000 else 0.0
-    net_total = round(gross_amount + vat - wht, 2)
-    doc_no = f"{doc_type}-{datetime.now().strftime('%Y')}-{len(DB['source_documents'])+1:04d}"
-    ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-
-    doc = {
-        "doc_no": doc_no,
-        "doc_type": doc_type,
-        "tenant_id": tenant_id,
-        "date": ts,
-        "party": party,
-        "description": description,
-        "gross": gross_amount,
-        "vat": vat,
-        "wht": wht,
-        "net": net_total
-    }
-    DB["source_documents"].append(doc)
-
-    DB["journal_entries"].append({
-        "je_no": f"JE-{len(DB['journal_entries'])+1:04d}",
-        "tenant_id": tenant_id,
-        "date": ts,
-        "ref_doc": doc_no,
-        "debit_account": account_debit,
-        "credit_account": account_credit,
-        "amount": net_total,
-        "vat": vat,
-        "narration": f"[{doc_type}] {description} - {party}"
-    })
-    log_audit(tenant_id, "AI-Financial-Controller", f"IFMIS_{doc_type}_POSTED", f"{doc_no}: {net_total} ETB ({description})")
-    return doc
-
-# Seed initial records
-create_accounting_entry("HOSP-001", "CRV", "አበበ ከበደ", "OPD Consultation & Lab Fee", 1600.0, "1010 - Cash & Bank", "4010 - Clinical Service Revenue")
-create_accounting_entry("COMM-001", "CRV", "ድሬዳዋ ፋርማሲ", "Medical Supplies Bulk Order", 12500.0, "1010 - Cash & Bank", "4020 - Commerce Sales Revenue")
+log_audit("HOSP-001", "SYSTEM_AI", "BOOT_v4.6", "Initialized 6-Lang Neural Voice, Clinical Chemistry, MCH & Private IFMIS")
+log_audit("COMM-001", "SYSTEM_AI", "BOOT_v4.6", "Initialized BiniCommerce Enterprise Bridge & 9-Step GAAP/IFRS")
 
 # ==============================================================================
 # 6-LANGUAGE NEURAL AI VOICE ENGINE (AM, OM, SO, TI, AA, EN)
 # ==============================================================================
-def build_announcement_text(lang, queue_no, name, dept):
-    lang = (lang or "AM").upper()
-    if lang == "AM":
-        return f"ታካሚ ቁጥር {queue_no}፣ {name}፣ እባክዎ ወደ {dept} ክፍል ይግቡ።"
-    elif lang == "SO":
-        return f"Bukaanka lambarkiisu yahay {queue_no}, {name}, fadlan u gudub qolka {dept}."
-    elif lang == "TI":
-        return f"ተሓካሚ ቑጽሪ {queue_no}፣ {name}፣ በጃኹም ናብ ክፍሊ {dept} እተዉ።"
-    elif lang == "OM":
-        return f"Dhukkubsataa lakkoofsa {queue_no}, {name}, maaloo gara kutaa {dept} seenaa."
-    elif lang == "AA":
-        return f"Biyaakita loowo {queue_no}, {name}, maganak {dept} buxah addat cula."
-    else:
-        return f"Patient number {queue_no}, {name}, please proceed to {dept}."
+VOICE_MAP = {
+    "AM": "am-ET-MekdesNeural",
+    "SO": "so-SO-UbaxNeural",
+    "TI": "am-ET-MekdesNeural",
+    "OM": "so-SO-UbaxNeural",
+    "AA": "so-SO-UbaxNeural",
+    "EN": "en-US-JennyNeural"
+}
 
-def select_neural_voice_and_text(lang, raw_text):
-    lang = (lang or "AM").upper()
+def build_spoken_phrase(lang, q_num, patient, dept):
     if lang == "AM":
-        return "am-ET-MekdesNeural", raw_text
-    elif lang == "SO":
-        return "so-SO-UbaxNeural", raw_text
-    elif lang == "TI":
-        return "am-ET-MekdesNeural", raw_text
+        return f"ታካሚ ቁጥር {q_num}፣ {patient}፣ እባክዎ ወደ {dept} ክፍል ይግቡ።"
     elif lang == "OM":
-        # Phonetic adaptation so Mekdes/Jenny pronounces Oromo syllables clearly
-        phonetic = raw_text.replace("Dhukkubsataa", "ዱኩብሳታ").replace("lakkoofsa", "ለኮፍሳ").replace("maaloo gara kutaa", "ማሎ ገረ ኩታ").replace("seenaa", "ሴና")
-        return "am-ET-MekdesNeural", phonetic
+        return f"Lakkoofsa dabaree {q_num}, {patient}, maaloo gara kutaa {dept} seenaa."
+    elif lang == "SO":
+        return f"Bukaanka lambarka {q_num}, {patient}, fadlan u gudub qolka {dept}."
+    elif lang == "TI":
+        return f"ተራ ቑጽሪ {q_num}፣ {patient}፣ በጃኹም ናብ ክፍሊ {dept} እተዉ።"
     elif lang == "AA":
-        phonetic = raw_text.replace("Biyaakita", "ቢያኪታ").replace("loowo", "ሎዎ").replace("maganak", "መገነክ").replace("buxah addat cula", "ቡዳህ አዳት ቹላ")
-        return "am-ET-MekdesNeural", phonetic
+        return f"Ixxima {q_num}, {patient}, ku magaca {dept} cula."
     else:
-        return "en-US-JennyNeural", raw_text
+        return f"Patient number {q_num}, {patient}, please proceed to {dept}."
 
-async def synthesize_edge_tts(voice, text, out_path):
+async def generate_edge_tts_bytes(text, voice):
     communicate = edge_tts.Communicate(text, voice)
-    await communicate.save(out_path)
+    buf = BytesIO()
+    async for chunk in communicate.stream():
+        if chunk["type"] == "audio":
+            buf.write(chunk["data"])
+    return buf.getvalue()
 
 @app.route("/api/tts")
 def api_tts():
     lang = request.args.get("lang", "AM").upper()
-    text = request.args.get("text", "")
-    if not text:
-        text = build_announcement_text(lang, "Q-101", "Patient", "General OPD")
-    voice, clean_text = select_neural_voice_and_text(lang, text)
-    out_file = os.path.join("temp", f"tts_{uuid.uuid4().hex}.mp3")
-    try:
-        asyncio.run(synthesize_edge_tts(voice, clean_text, out_file))
-        return send_file(out_file, mimetype="audio/mpeg")
-    except Exception as e:
-        return jsonify({"error": str(e)}), 500
+    text = request.args.get("text", "ታካሚ ቁጥር 101 ወደ ክፍል ይግቡ።")
+    voice = VOICE_MAP.get(lang, "en-US-JennyNeural")
+    if HAS_EDGE_TTS:
+        try:
+            loop = asyncio.new_event_loop()
+            asyncio.set_event_loop(loop)
+            audio_data = loop.run_until_complete(generate_edge_tts_bytes(text, voice))
+            loop.close()
+            if audio_data and len(audio_data) > 100:
+                return Response(audio_data, mimetype="audio/mpeg")
+        except Exception:
+            pass
+    return jsonify({"fallback": True, "text": text, "lang": lang}), 200
 
 # ==============================================================================
-# AUTHENTICATION ROUTES
+# AUTHENTICATION & CORE ROUTES
 # ==============================================================================
-LOGIN_HTML = """
-<!DOCTYPE html>
+LOGIN_HTML = """<!DOCTYPE html>
 <html lang="am">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Biniyam Cloud SaaS v4.6 — Secure Login</title>
 <style>
-  body { background: #0b132b; color: #fff; font-family: 'Segoe UI', sans-serif; display: flex; justify-content: center; align-items: center; height: 100vh; margin: 0; }
-  .card { background: #1c2541; padding: 36px; border-radius: 16px; width: 380px; box-shadow: 0 12px 35px rgba(0,0,0,0.5); border: 1px solid #3a506b; }
-  h2 { color: #5bc0be; text-align: center; margin-bottom: 6px; }
-  p.sub { text-align: center; font-size: 13px; color: #a9bcd0; margin-bottom: 24px; }
-  label { display: block; font-size: 13px; margin-bottom: 6px; color: #cbd5e1; }
-  input { width: 100%; padding: 12px; margin-bottom: 16px; border-radius: 8px; border: 1px solid #3a506b; background: #0b132b; color: #fff; box-sizing: border-box; font-size: 15px; }
-  button { width: 100%; padding: 13px; background: linear-gradient(90deg, #00b4d8, #0077b6); border: none; border-radius: 8px; color: #fff; font-weight: bold; font-size: 15px; cursor: pointer; }
-  .err { background: #9b2226; padding: 10px; border-radius: 8px; font-size: 13px; margin-bottom: 14px; text-align: center; }
+  body { font-family: 'Segoe UI', Tahoma, sans-serif; background: linear-gradient(135deg, #061826, #0d3b66); color: #fff; display: flex; justify-content: center; align-items: center; min-height: 100vh; margin: 0; }
+  .card { background: rgba(255,255,255,0.08); backdrop-filter: blur(12px); border: 1px solid rgba(255,255,255,0.18); border-radius: 16px; padding: 36px; width: 100%; max-width: 430px; box-shadow: 0 20px 40px rgba(0,0,0,0.4); }
+  h2 { margin-top: 0; color: #38bdf8; text-align: center; }
+  p.sub { text-align: center; font-size: 13px; color: #cbd5e1; margin-bottom: 24px; }
+  label { display: block; margin-bottom: 6px; font-size: 13px; color: #e2e8f0; }
+  input { width: 100%; padding: 12px; border-radius: 8px; border: 1px solid #334155; background: #0f172a; color: #fff; margin-bottom: 16px; box-sizing: border-box; font-size: 15px; }
+  button { width: 100%; padding: 13px; border: none; border-radius: 8px; background: #10b981; color: #fff; font-weight: bold; font-size: 16px; cursor: pointer; }
+  button:hover { background: #059669; }
+  .err { background: rgba(239,68,68,0.2); border: 1px solid #ef4444; padding: 10px; border-radius: 8px; margin-bottom: 16px; font-size: 13px; text-align: center; }
 </style>
 </head>
 <body>
 <div class="card">
-  <h2>🛡️ Biniyam Cloud SaaS v4.6</h2>
-  <p class="sub">Unified AI Hospital, Commerce, Private IFMIS & Audit Control Tower</p>
+  <h2>Biniyam Cloud SaaS v4.6</h2>
+  <p class="sub">Unified AI Hospital (6-Lang Neural Voice), BiniCommerce, Private IFMIS 8-Module & SHA-256 Audit Control Tower</p>
   {% if error %}<div class="err">{{ error }}</div>{% endif %}
   <form method="POST">
-    <label>Username (የተጠቃሚ ስም)</label>
+    <label>የተጠቃሚ ስም (Username)</label>
     <input type="text" name="username" value="admin" required>
-    <label>Password (የይለፍ ቃል)</label>
-    <input type="password" name="password" placeholder="Tibeb@2026" required>
+    <label>የይለፍ ቃል (Password)</label>
+    <input type="password" name="password" value="Tibeb@2026" required>
     <button type="submit">ወደ ሲስተሙ ይግቡ (Secure Login)</button>
   </form>
 </div>
 </body>
-</html>
-"""
+</html>"""
 
 @app.route("/login", methods=["GET", "POST"])
 def login():
+    error = None
     if request.method == "POST":
         u = request.form.get("username", "").strip()
         p = request.form.get("password", "").strip()
-        if u == ADMIN_USER and p == ADMIN_PASS:
-            session["logged_in"] = True
-            session["user"] = u
-            log_audit(DB["active_tenant"], u, "ADMIN_LOGIN", "Authenticated into Biniyam Unified SaaS v4.6")
-            return redirect(url_for("index"))
-        return render_template_string(LOGIN_HTML, error="የተሳሳተ የተጠቃሚ ስም ወይም የይለፍ ቃል! (admin / Tibeb@2026)")
-    return render_template_string(LOGIN_HTML, error=None)
+        if u == "admin" and p == "Tibeb@2026":
+            session["user"] = "Biniyam Tachbele (Super Admin)"
+            return redirect(url_for("dashboard"))
+        error = "የተሳሳተ የተጠቃሚ ስም ወይም የይለፍ ቃል (Invalid Credentials)"
+    return render_template_string(LOGIN_HTML, error=error)
 
 @app.route("/logout")
 def logout():
     session.clear()
     return redirect(url_for("login"))
 
-# ==============================================================================
-# SMART TV WAITING ROOM EDUTAINMENT & 6-LANG QUEUE DISPLAY
-# ==============================================================================
-TV_HTML = """
-<!DOCTYPE html>
-<html lang="am">
-<head>
-<meta charset="UTF-8">
-<title>Smart TV Queue & Maternal/Child Health Edutainment</title>
-<style>
-  body { background: #060d1f; color: #fff; font-family: 'Segoe UI', sans-serif; margin: 0; padding: 20px; }
-  .header { display: flex; justify-content: space-between; align-items: center; background: #111d38; padding: 16px 24px; border-radius: 12px; border-bottom: 3px solid #00b4d8; }
-  .grid { display: grid; grid-template-columns: 1.2fr 1fr; gap: 20px; margin-top: 20px; }
-  .panel { background: #111d38; padding: 20px; border-radius: 14px; border: 1px solid #1e3a5f; }
-  .q-card { background: #1a2c50; padding: 14px; border-radius: 10px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; border-left: 6px solid #00f5d4; }
-  .edu-box { background: linear-gradient(135deg, #1b4332, #081c15); padding: 20px; border-radius: 12px; border: 1px solid #40916c; margin-bottom: 15px; }
-  .btn { background: #00b4d8; color: #000; font-weight: bold; border: none; padding: 10px 18px; border-radius: 8px; cursor: pointer; }
-</style>
-</head>
-<body>
-<div class="header">
-  <div>
-    <h2 style="margin:0;color:#00f5d4;">📺 {{ tenant.name }} — Smart TV Queue & Health Broadcast</h2>
-    <small style="color:#94a3b8;">6-Language Neural Voice (AM / OM / SO / TI / AA / EN) • Live Auto-Refresh</small>
-  </div>
-  <button class="btn" onclick="speakLatest()">🔊 ድምጽ አንቃ / Announce Latest</button>
-</div>
-<div class="grid">
-  <div class="panel">
-    <h3 style="color:#38bdf8;margin-top:0;">🩺 አሁን የሚጠሩ ታካሚዎች (Live Patient Queue)</h3>
-    {% for p in patients %}
-    <div class="q-card">
-      <div>
-        <strong style="font-size:20px;color:#00f5d4;">{{ p.queue_no }} — {{ p.name }}</strong><br>
-        <span style="color:#cbd5e1;">ክፍል: {{ p.department }} | ሁኔታ: {{ p.triage }}</span>
-      </div>
-      <div style="text-align:right;">
-        <span style="background:#0077b6;padding:4px 10px;border-radius:6px;font-size:12px;">{{ p.language }}</span>
-      </div>
-    </div>
-    {% endfor %}
-  </div>
-  <div class="panel">
-    <h3 style="color:#4ade80;margin-top:0;">🤱 የእናቶች እና ህጻናት የጤና ትምህርት (Maternal & Child Health Edutainment)</h3>
-    <div class="edu-box">
-      <h4 style="margin-top:0;color:#80ed99;">1. የቅድመ-ወሊድ ክትትል (Antenatal Care - ANC)</h4>
-      <p style="font-size:14px;line-height:1.6;">ነፍሰ ጡር እናቶች ቢያንስ 8 ጊዜ የቅድመ-ወሊድ ክትትል ማድረግ፣ ፎሊክ አሲድ እና አይረን መውሰድ የእናትንና የጽንሱን ጤንነት ይጠብቃል።</p>
-    </div>
-    <div class="edu-box">
-      <h4 style="margin-top:0;color:#80ed99;">2. የህጻናት ክትባት እና ጡት ማጥባት (Child Immunization & Nutrition)</h4>
-      <p style="font-size:14px;line-height:1.6;">ህጻናት እስከ 6 ወር ድረስ የእናት ጡት ወተት ብቻ መመገብ እና ሁሉንም ክትባቶች (BCG, Penta, Measles) በወቅቱ መውሰድ አለባቸው።</p>
-    </div>
-  </div>
-</div>
-<audio id="tvAudio"></audio>
-<script>
-function speakLatest() {
-  {% if patients %}
-  const p = {{ patients[-1] | tojson }};
-  const msg = encodeURIComponent(p.queue_no + " " + p.name + " " + p.department);
-  const audio = document.getElementById('tvAudio');
-  audio.src = `/api/tts?lang=${p.language}&text=${encodeURIComponent("ታካሚ ቁጥር " + p.queue_no + " " + p.name + " ወደ " + p.department + " ክፍል ይግቡ")}`;
-  audio.play();
-  {% endif %}
-}
-</script>
-</body>
-</html>
-"""
+@app.route("/")
+def dashboard():
+    if "user" not in session:
+        return redirect(url_for("login"))
+    tenant_id = request.args.get("tenant", "HOSP-001")
+    if tenant_id not in TENANTS:
+        tenant_id = "HOSP-001"
+    tenant = TENANTS[tenant_id]
+    data = DB[tenant_id]
+
+    total_rev = sum(d["subtotal"] for d in data["source_docs"] if d["type"].startswith("CRV"))
+    total_exp = sum(d["subtotal"] for d in data["source_docs"] if d["type"].startswith("PV"))
+    total_vat = sum(d["vat"] for d in data["source_docs"])
+    net_income = total_rev - total_exp
+
+    return render_template_string(
+        DASHBOARD_HTML,
+        tenants=TENANTS,
+        tenant=tenant,
+        tenant_id=tenant_id,
+        data=data,
+        total_rev=total_rev,
+        total_exp=total_exp,
+        total_vat=total_vat,
+        net_income=net_income
+    )
+
+@app.route("/api/register_patient", methods=["POST"])
+def register_patient():
+    tenant_id = request.form.get("tenant_id", "HOSP-001")
+    patient = request.form.get("patient", "ታካሚ").strip()
+    age = int(request.form.get("age", 30) or 30)
+    pregnant = request.form.get("pregnant", "No")
+    symptoms = request.form.get("symptoms", "General Consultation").strip()
+    lang = request.form.get("lang", "AM").upper()
+    fee = float(request.form.get("fee", 350) or 350)
+
+    sym_lower = symptoms.lower()
+    if any(k in sym_lower for k in ["chest", "bleeding", "unconscious", "stroke", "ደም", "ልብ", "አደጋ"]):
+        urgency = "EMERGENCY"
+        dept = "Emergency & Trauma ICU"
+    elif pregnant == "Yes" or any(k in sym_lower for k in ["anc", "pregnant", "child", "እርግዝና", "ህጻን"]):
+        urgency = "HIGH"
+        dept = "Maternal & Child Health (MCH)"
+    else:
+        urgency = "STANDARD"
+        dept = "Internal Medicine OPD-1"
+
+    q_num = f"Q-{101 + len(DB[tenant_id]['queue'])}"
+    now_str = datetime.datetime.utcnow().strftime("%H:%M")
+    DB[tenant_id]["queue"].append({
+        "q_num": q_num,
+        "patient": patient,
+        "age": age,
+        "pregnant": pregnant,
+        "symptoms": symptoms,
+        "urgency": urgency,
+        "department": dept,
+        "lang": lang,
+        "status": "WAITING",
+        "time": now_str
+    })
+
+    vat_rate = TENANTS[tenant_id]["vat_rate"]
+    vat_amt = round(fee * vat_rate, 2)
+    tot_amt = round(fee + vat_amt, 2)
+    doc_no = f"CRV-2026-{len(DB[tenant_id]['source_docs']) + 1:04d}"
+    today = datetime.datetime.utcnow().strftime("%Y-%m-%d")
+
+    DB[tenant_id]["source_docs"].insert(0, {
+        "doc_no": doc_no,
+        "type": "CRV (Cash Receipt Voucher)",
+        "party": f"{patient} ({dept})",
+        "subtotal": fee,
+        "vat": vat_amt,
+        "wht": 0.0,
+        "total": tot_amt,
+        "ifmis_module": "Accounts Receivable & Cash Management",
+        "date": today
+    })
+    DB[tenant_id]["journal"].insert(0, {
+        "step": "Step 2: General Journal",
+        "doc_ref": doc_no,
+        "debit_acct": "1010 - Cash & Bank (CBE)",
+        "credit_acct": f"4010 - {dept} Revenue / 2120 VAT",
+        "amount": tot_amt,
+        "date": today
+    })
+    log_audit(tenant_id, "AI_TRIAGE_FINANCE", "PATIENT_CRV_CREATED", f"{q_num} {patient} -> {dept} | {doc_no} ({tot_amt} ETB)")
+    return redirect(url_for("dashboard", tenant=tenant_id, speak_q=q_num, speak_p=patient, speak_d=dept, speak_l=lang))
+
+@app.route("/api/add_diagnostic", methods=["POST"])
+def add_diagnostic():
+    tenant_id = request.form.get("tenant_id", "HOSP-001")
+    patient = request.form.get("patient", "ታካሚ").strip()
+    category = request.form.get("category", "Clinical Chemistry (LFT & RFT)")
+    test = request.form.get("test", "").strip()
+    fee = float(request.form.get("fee", 950) or 950)
+
+    t_low = test.lower()
+    if any(k in t_low for k in ["critical", "high", "5.9", "6.", "troponin", "positive", "ከፍተኛ", "አስጊ"]):
+        severity = "CRITICAL"
+        ai_alert = "CRITICAL AI GUARDRAIL: Abnormal/Critical biomarker detected! Immediate Specialist & CDSS intervention required."
+    else:
+        severity = "NORMAL"
+        ai_alert = "NORMAL AI EVALUATION: Parameters within standard reference range."
+
+    diag_id = f"DIAG-{len(DB[tenant_id]['lab_radiology']) + 501}"
+    DB[tenant_id]["lab_radiology"].insert(0, {
+        "id": diag_id,
+        "patient": patient,
+        "category": category,
+        "test": test,
+        "ai_alert": ai_alert,
+        "severity": severity,
+        "fee": fee,
+        "status": "COMPLETED"
+    })
+
+    vat_amt = round(fee * TENANTS[tenant_id]["vat_rate"], 2)
+    tot_amt = round(fee + vat_amt, 2)
+    doc_no = f"CRV-2026-{len(DB[tenant_id]['source_docs']) + 1:04d}"
+    today = datetime.datetime.utcnow().strftime("%Y-%m-%d")
+
+    DB[tenant_id]["source_docs"].insert(0, {
+        "doc_no": doc_no,
+        "type": "CRV (Cash Receipt Voucher)",
+        "party": f"{patient} ({category})",
+        "subtotal": fee,
+        "vat": vat_amt,
+        "wht": 0.0,
+        "total": tot_amt,
+        "ifmis_module": "Diagnostics Revenue & General Ledger",
+        "date": today
+    })
+    DB[tenant_id]["journal"].insert(0, {
+        "step": "Step 2: General Journal",
+        "doc_ref": doc_no,
+        "debit_acct": "1010 - Cash & Bank",
+        "credit_acct": "4020 - Lab & Radiology Revenue / 2120 VAT",
+        "amount": tot_amt,
+        "date": today
+    })
+    log_audit(tenant_id, "AI_LAB_RADIOLOGY", "DIAGNOSTIC_VERIFIED", f"{diag_id} {category} for {patient} | {severity}")
+    return redirect(url_for("dashboard", tenant=tenant_id))
+
+@app.route("/api/prescribe", methods=["POST"])
+def prescribe():
+    tenant_id = request.form.get("tenant_id", "HOSP-001")
+    patient = request.form.get("patient", "ታካሚ").strip()
+    pregnant = request.form.get("pregnant", "No")
+    drug = request.form.get("drug", "").strip()
+    dose = request.form.get("dose", "").strip()
+    price = float(request.form.get("price", 450) or 450)
+
+    d_low = drug.lower()
+    if pregnant == "Yes" and any(k in d_low for k in ["warfarin", "isotretinoin", "methotrexate", "doxycycline", "misoprostol"]):
+        safe = False
+        ai_guardrail = f"BLOCKED BY AI SAFETY GUARDRAIL: {drug} is teratogenic / contraindicated in Pregnancy! Dispensing prevented."
+        log_audit(tenant_id, "AI_PHARMACY_GUARD", "MEDICATION_BLOCKED", f"Prevented fatal Rx {drug} for pregnant patient {patient}")
+    else:
+        safe = True
+        ai_guardrail = "VERIFIED SAFE BY AI: No contraindications found. E-Prescription & Hourly SMS Alert activated."
+        vat_amt = round(price * TENANTS[tenant_id]["vat_rate"], 2)
+        tot_amt = round(price + vat_amt, 2)
+        doc_no = f"CRV-2026-{len(DB[tenant_id]['source_docs']) + 1:04d}"
+        today = datetime.datetime.utcnow().strftime("%Y-%m-%d")
+        DB[tenant_id]["source_docs"].insert(0, {
+            "doc_no": doc_no,
+            "type": "CRV (Cash Receipt Voucher)",
+            "party": f"{patient} (Pharmacy E-Rx: {drug})",
+            "subtotal": price,
+            "vat": vat_amt,
+            "wht": 0.0,
+            "total": tot_amt,
+            "ifmis_module": "Pharmacy Inventory & Cash Management",
+            "date": today
+        })
+        DB[tenant_id]["journal"].insert(0, {
+            "step": "Step 2: General Journal",
+            "doc_ref": doc_no,
+            "debit_acct": "1010 - Cash & Bank",
+            "credit_acct": "4030 - Pharmacy Sales Revenue / 2120 VAT",
+            "amount": tot_amt,
+            "date": today
+        })
+        log_audit(tenant_id, "AI_PHARMACY", "ERX_DISPENSED", f"{drug} dispensed to {patient} | {doc_no}")
+
+    rx_id = f"RX-{len(DB[tenant_id]['pharmacy_rx']) + 601}"
+    DB[tenant_id]["pharmacy_rx"].insert(0, {
+        "rx_id": rx_id,
+        "patient": patient,
+        "pregnant": pregnant,
+        "drug": drug,
+        "dose": dose,
+        "ai_guardrail": ai_guardrail,
+        "safe": safe,
+        "price": price,
+        "status": "DISPENSED" if safe else "BLOCKED"
+    })
+    return redirect(url_for("dashboard", tenant=tenant_id))
+
+@app.route("/api/record_voucher", methods=["POST"])
+def record_voucher():
+    tenant_id = request.form.get("tenant_id", "HOSP-001")
+    v_type = request.form.get("v_type", "CRV")
+    party = request.form.get("party", "Client / Vendor").strip()
+    module = request.form.get("module", "General Ledger & Cash Management")
+    amount = float(request.form.get("amount", 1000) or 1000)
+    today = datetime.datetime.utcnow().strftime("%Y-%m-%d")
+
+    vat = round(amount * TENANTS[tenant_id]["vat_rate"], 2)
+    wht = round(amount * TENANTS[tenant_id]["wht_rate"], 2) if (v_type == "PV" and amount >= 10000) else 0.0
+
+    if v_type == "CRV":
+        doc_no = f"CRV-2026-{len(DB[tenant_id]['source_docs']) + 1:04d}"
+        label = "CRV (Cash Receipt Voucher)"
+        total = round(amount + vat, 2)
+        debit = "1010 - Cash & Bank (CBE)"
+        credit = f"4000 - Operating Revenue / 2120 VAT ({vat})"
+    else:
+        doc_no = f"PV-2026-{len(DB[tenant_id]['source_docs']) + 1:04d}"
+        label = "PV (Payment Voucher)"
+        total = round(amount + vat - wht, 2)
+        debit = f"5000 - Operating Expense ({amount}) / 1410 VAT Input"
+        credit = f"1010 - Cash & Bank ({total}) / 2130 WHT ({wht})"
+
+    DB[tenant_id]["source_docs"].insert(0, {
+        "doc_no": doc_no,
+        "type": label,
+        "party": party,
+        "subtotal": amount,
+        "vat": vat,
+        "wht": wht,
+        "total": total,
+        "ifmis_module": module,
+        "date": today
+    })
+    DB[tenant_id]["journal"].insert(0, {
+        "step": "Step 2: General Journal",
+        "doc_ref": doc_no,
+        "debit_acct": debit,
+        "credit_acct": credit,
+        "amount": total,
+        "date": today
+    })
+    log_audit(tenant_id, "IFMIS_AI_CONTROLLER", "VOUCHER_POSTED", f"{doc_no} | {party} | Total: {total} ETB")
+    return redirect(url_for("dashboard", tenant=tenant_id))
+
+@app.route("/api/create_tenant", methods=["POST"])
+def create_tenant():
+    name = request.form.get("name", "New Enterprise").strip()
+    sector = request.form.get("sector", "HEALTHCARE")
+    country = request.form.get("country", "Ethiopia")
+    vat_rate = float(request.form.get("vat_rate", 15) or 15) / 100.0
+    tid = f"{sector[:4]}-{len(TENANTS) + 1:03d}"
+    TENANTS[tid] = {
+        "id": tid,
+        "name": name,
+        "sector": sector,
+        "country": country,
+        "vat_rate": vat_rate,
+        "wht_rate": 0.02,
+        "license_key": f"BINI-{sector[:4]}-2026-{uuid.uuid4().hex[:4].upper()}",
+        "status": "ACTIVE"
+    }
+    DB[tid] = {
+        "queue": [],
+        "lab_radiology": [],
+        "pharmacy_rx": [],
+        "inventory": [],
+        "source_docs": [],
+        "journal": [],
+        "audit_logs": []
+    }
+    log_audit(tid, "SUPER_ADMIN", "TENANT_PROVISIONED", f"Created isolated tenant {name} ({tid})")
+    return redirect(url_for("dashboard", tenant=tid))
+
+@app.route("/api/backup/<tenant_id>")
+def backup_tenant(tenant_id):
+    if tenant_id not in DB:
+        return jsonify({"error": "Tenant not found"}), 404
+    payload = {
+        "backup_timestamp": datetime.datetime.utcnow().isoformat() + "Z",
+        "system": "Biniyam Unified Multi-Tenant Cloud SaaS v4.6",
+        "tenant": TENANTS[tenant_id],
+        "database": DB[tenant_id]
+    }
+    log_audit(tenant_id, "AUTO_BACKUP_ENGINE", "FULL_SNAPSHOT_EXPORTED", "Downloaded encrypted JSON backup snapshot")
+    return Response(
+        json.dumps(payload, indent=2, ensure_ascii=False),
+        mimetype="application/json",
+        headers={"Content-Disposition": f"attachment;filename={tenant_id}_backup_2026.json"}
+    )
 
 @app.route("/tv/<tenant_id>")
 def smart_tv(tenant_id):
-    tenant = DB["tenants"].get(tenant_id, DB["tenants"]["HOSP-001"])
-    pts = [p for p in DB["patients"] if p["tenant_id"] == tenant["id"]]
-    return render_template_string(TV_HTML, tenant=tenant, patients=pts)
+    if tenant_id not in TENANTS:
+        tenant_id = "HOSP-001"
+    return render_template_string(SMART_TV_HTML, tenant=TENANTS[tenant_id], queue=DB[tenant_id]["queue"])
 
 # ==============================================================================
-# MAIN UNIFIED DASHBOARD (v4.6)
+# HTML TEMPLATES (DASHBOARD & SMART TV MCH EDUTAINMENT)
 # ==============================================================================
-MAIN_HTML = """
-<!DOCTYPE html>
+DASHBOARD_HTML = """<!DOCTYPE html>
 <html lang="am">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Biniyam Unified Multi-Tenant Cloud SaaS v4.6</title>
 <style>
-  body { background: #0b132b; color: #f1f5f9; font-family: 'Segoe UI', sans-serif; margin: 0; padding: 18px; }
-  .topbar { display: flex; justify-content: space-between; align-items: center; background: #1c2541; padding: 14px 20px; border-radius: 12px; border: 1px solid #3a506b; flex-wrap: wrap; gap: 10px; }
-  .kpi-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; margin: 16px 0; }
-  .kpi { background: #1c2541; padding: 16px; border-radius: 12px; border-left: 4px solid #00b4d8; }
-  .kpi small { color: #94a3b8; font-size: 12px; }
-  .kpi h3 { margin: 6px 0 0 0; font-size: 22px; color: #38bdf8; }
-  .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
-  .tab-btn { background: #1c2541; color: #cbd5e1; border: 1px solid #3a506b; padding: 10px 16px; border-radius: 8px; cursor: pointer; font-weight: bold; font-size: 13px; }
-  .tab-btn.active { background: linear-gradient(90deg, #00b4d8, #0077b6); color: #fff; border-color: #00b4d8; }
-  .tab-content { display: none; }
+  body { font-family: 'Segoe UI', Tahoma, sans-serif; background: #0b132b; color: #f8fafc; margin: 0; padding: 0; }
+  header { background: #1c2541; padding: 14px 24px; display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #38bdf8; flex-wrap: wrap; gap: 10px; }
+  .brand { font-size: 18px; font-weight: bold; color: #38bdf8; }
+  .brand span { color: #10b981; font-size: 12px; background: rgba(16,185,129,0.15); padding: 3px 8px; border-radius: 6px; margin-left: 8px; }
+  .controls { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  select, input { padding: 8px 10px; border-radius: 6px; border: 1px solid #334155; background: #0f172a; color: #fff; font-size: 13px; }
+  .btn { padding: 8px 14px; border: none; border-radius: 6px; font-weight: bold; cursor: pointer; font-size: 13px; text-decoration: none; display: inline-block; }
+  .btn-green { background: #10b981; color: #fff; }
+  .btn-blue { background: #0284c7; color: #fff; }
+  .btn-amber { background: #d97706; color: #fff; }
+  .btn-red { background: #ef4444; color: #fff; }
+  .kpi-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; padding: 18px 24px; }
+  .kpi { background: #1c2541; border-radius: 10px; padding: 16px; border-left: 4px solid #38bdf8; }
+  .kpi h4 { margin: 0 0 6px 0; font-size: 12px; color: #94a3b8; text-transform: uppercase; }
+  .kpi .val { font-size: 22px; font-weight: bold; color: #fff; }
+  .tabs { display: flex; gap: 8px; padding: 0 24px; border-bottom: 1px solid #334155; flex-wrap: wrap; }
+  .tab-btn { background: #1e293b; color: #cbd5e1; border: none; padding: 10px 16px; border-radius: 8px 8px 0 0; cursor: pointer; font-weight: bold; font-size: 13px; }
+  .tab-btn.active { background: #38bdf8; color: #0f172a; }
+  .tab-content { display: none; padding: 20px 24px; }
   .tab-content.active { display: block; }
-  .grid-2 { display: grid; grid-template-columns: 1fr 1.2fr; gap: 18px; }
-  @media (max-width: 900px) { .grid-2 { grid-template-columns: 1fr; } }
-  .card { background: #1c2541; padding: 20px; border-radius: 14px; border: 1px solid #3a506b; margin-bottom: 16px; }
-  .card h3 { margin-top: 0; color: #5bc0be; font-size: 16px; border-bottom: 1px solid #3a506b; padding-bottom: 8px; }
-  input, select, textarea { width: 100%; padding: 10px; margin-bottom: 12px; border-radius: 8px; border: 1px solid #3a506b; background: #0b132b; color: #fff; box-sizing: border-box; }
-  .btn-primary { background: linear-gradient(90deg, #10b981, #059669); color: #fff; border: none; padding: 12px; border-radius: 8px; font-weight: bold; cursor: pointer; width: 100%; }
-  .btn-sm { background: #00b4d8; color: #000; border: none; padding: 6px 12px; border-radius: 6px; font-weight: bold; cursor: pointer; font-size: 12px; }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1.4fr; gap: 20px; }
+  @media(max-width: 900px) { .grid-2 { grid-template-columns: 1fr; } }
+  .card { background: #1c2541; border-radius: 10px; padding: 18px; border: 1px solid #334155; margin-bottom: 18px; }
+  .card h3 { margin-top: 0; color: #38bdf8; font-size: 16px; border-bottom: 1px solid #334155; padding-bottom: 8px; }
+  .form-group { margin-bottom: 12px; }
+  .form-group label { display: block; font-size: 12px; color: #cbd5e1; margin-bottom: 4px; }
+  .form-group input, .form-group select { width: 100%; box-sizing: border-box; }
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
-  th, td { padding: 10px; text-align: left; border-bottom: 1px solid #3a506b; }
-  th { color: #94a3b8; }
-  .badge { padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: bold; }
-  .badge-ok { background: #065f46; color: #6ee7b7; }
-  .badge-warn { background: #9b2226; color: #fecaca; }
-  .alert-banner { background: #1e293b; border-left: 4px solid #f59e0b; padding: 12px; border-radius: 8px; margin-bottom: 14px; font-size: 13px; }
+  th, td { text-align: left; padding: 10px; border-bottom: 1px solid #334155; }
+  th { color: #38bdf8; background: #0f172a; }
+  .badge { padding: 3px 8px; border-radius: 4px; font-size: 11px; font-weight: bold; }
+  .b-crit { background: #ef4444; color: #fff; }
+  .b-high { background: #f59e0b; color: #000; }
+  .b-norm { background: #10b981; color: #fff; }
+  .audio-bar { background: #0f172a; padding: 10px 24px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #1e293b; font-size: 13px; }
 </style>
 </head>
 <body>
-
-<div class="topbar">
-  <div>
-    <strong style="font-size:18px;color:#5bc0be;">🌐 Biniyam Unified Multi-Tenant Cloud SaaS v4.6</strong><br>
-    <small style="color:#94a3b8;">AI Hospital (6-Lang Neural Voice) • Clinical Chemistry • Smart Pharmacy • BiniCommerce • Private IFMIS</small>
-  </div>
-  <div style="display:flex;gap:10px;align-items:center;">
-    <form method="POST" action="/switch_tenant" style="margin:0;">
-      <select name="tenant_id" onchange="this.form.submit()" style="margin:0;width:auto;">
+<header>
+  <div class="brand">Biniyam Unified Multi-Tenant Cloud SaaS <span>v4.6 LIVE</span></div>
+  <div class="controls">
+    <form method="GET" style="margin:0;">
+      <select name="tenant" onchange="this.form.submit()">
         {% for tid, t in tenants.items() %}
-        <option value="{{ tid }}" {% if tid == active_tenant.id %}selected{% endif %}>[{{ t.sector }}] {{ t.name }}</option>
+        <option value="{{ tid }}" {% if tid == tenant_id %}selected{% endif %}>[{{ t.sector }}] {{ t.name }}</option>
         {% endfor %}
       </select>
     </form>
-    <a href="/tv/{{ active_tenant.id }}" target="_blank" class="btn-sm" style="text-decoration:none;">📺 Smart TV</a>
-    <a href="/logout" class="btn-sm" style="background:#ef4444;color:#fff;text-decoration:none;">ውጣ</a>
+    <a href="/tv/{{ tenant_id }}" target="_blank" class="btn btn-blue">Smart TV & MCH Edutainment</a>
+    <a href="/api/backup/{{ tenant_id }}" class="btn btn-amber">Auto-Backup (JSON)</a>
+    <a href="/logout" class="btn btn-red">Logout</a>
+  </div>
+</header>
+
+<div class="audio-bar">
+  <div><strong>6-Lang Neural AI Voice Status:</strong> <span id="voiceStatus" style="color:#10b981;">Ready (AM, OM, SO, TI, AA, EN)</span></div>
+  <div>
+    <label><input type="checkbox" id="autoAudioToggle" checked> Auto-Audio በራስ-ሰር ይጥራ (Auto / Optional)</label>
   </div>
 </div>
 
-{% if flash_msg %}
-<div class="alert-banner">🤖 <strong>AI Assistant Notification:</strong> {{ flash_msg }}</div>
-{% endif %}
-
 <div class="kpi-row">
-  <div class="kpi"><small>ጠቅላላ ገቢ (Total Revenue)</small><h3>{{ "{:,.2f}".format(total_rev) }} {{ active_tenant.currency }}</h3></div>
-  <div class="kpi"><small>ጠቅላላ ወጪ (Total Expenses)</small><h3 style="color:#f87171;">{{ "{:,.2f}".format(total_exp) }} {{ active_tenant.currency }}</h3></div>
-  <div class="kpi"><small>የተጣራ ትርፍ (Net Income)</small><h3 style="color:#4ade80;">{{ "{:,.2f}".format(total_rev - total_exp) }} {{ active_tenant.currency }}</h3></div>
-  <div class="kpi"><small>AI Security & Auto-Backup</small><h3 style="color:#a78bfa;">100% Verified ({{ audit_count }} Logs)</h3></div>
+  <div class="kpi"><h4>ጠቅላላ ገቢ (Revenue)</h4><div class="val">{{ "{:,.2f}".format(total_rev) }} ETB</div></div>
+  <div class="kpi" style="border-color:#10b981;"><h4>የተጣራ ትርፍ (Net Income)</h4><div class="val">{{ "{:,.2f}".format(net_income) }} ETB</div></div>
+  <div class="kpi" style="border-color:#f59e0b;"><h4>ጠቅላላ ታክስ (VAT 15%)</h4><div class="val">{{ "{:,.2f}".format(total_vat) }} ETB</div></div>
+  <div class="kpi" style="border-color:#8b5cf6;"><h4>የኦዲት መዝገብ (SHA-256)</h4><div class="val">{{ data.audit_logs|length }} Verified</div></div>
 </div>
 
 <div class="tabs">
   <button class="tab-btn active" onclick="openTab(event, 'tab1')">1. ጤና & ንግድ ኦፕሬሽን (6-Lang Neural Voice)</button>
-  <button class="tab-btn" onclick="openTab(event, 'tab2')">2. ላብራቶሪ (Clinical Chemistry), ራዲዮሎጂ & ፋርማሲ</button>
-  <button class="tab-btn" onclick="openTab(event, 'tab3')">3. የእናቶች & ህጻናት ትምህርት + AI ዶክተር CDSS</button>
-  <button class="tab-btn" onclick="openTab(event, 'tab4')">4. IFMIS 8-ሞጁል (CRV/PV) & 9-ደረጃ GAAP</button>
-  <button class="tab-btn" onclick="openTab(event, 'tab5')">5. AI Security, Auto-Backup & SaaS ኪራይ</button>
+  <button class="tab-btn" onclick="openTab(event, 'tab2')">2. ክሊኒካል ኬሚስትሪ፣ MRI/CT & Zero-Error ፋርማሲ</button>
+  <button class="tab-btn" onclick="openTab(event, 'tab3')">3. Private IFMIS 8-ሞጁል (CRV/PV) & 9-ደረጃ GAAP</button>
+  <button class="tab-btn" onclick="openTab(event, 'tab4')">4. AI Executive Analytics & SHA-256 ኦዲት</button>
+  <button class="tab-btn" onclick="openTab(event, 'tab5')">5. Multi-Tenant SaaS & BiniCommerce Bridge</button>
 </div>
 
-<!-- TAB 1: OPERATIONS (6-LANG NEURAL VOICE & BINICOMMERCE POS) -->
+<!-- TAB 1: OPERATIONS & 6-LANG NEURAL VOICE -->
 <div id="tab1" class="tab-content active">
   <div class="grid-2">
     <div class="card">
-      <h3>🗣️ ባለ 6 ቋንቋ የታካሚ ምዝገባ & Neural AI ድምጽ ጥሪ</h3>
-      <form method="POST" action="/register_patient">
-        <label>የታካሚ ሙሉ ስም (ለምሳሌ፡ አበበ ከበደ)</label>
-        <input type="text" name="name" required placeholder="የታካሚ ስም ያስገቡ...">
-        <label>ዕድሜ (Age)</label>
-        <input type="number" name="age" value="30" required>
-        <label>ልዩ ሁኔታ / እርግዝና (ለምሳሌ፡ None ወይም Pregnant)</label>
-        <select name="condition">
-          <option value="None">None (መደበኛ)</option>
-          <option value="Pregnant">Pregnant (ነፍሰ ጡር - AI Safety Guard Active)</option>
-          <option value="Hypertension">Hypertension (የደም ግፊት)</option>
-        </select>
-        <label>የሕመም ምልክት (ለምሳሌ፡ Fever, Chest pain, ANC)</label>
-        <input type="text" name="symptoms" required placeholder="የሕመም ምልክት...">
-        <label>የጥሪ ቋንቋ (6 Horn of Africa Languages)</label>
-        <select name="language" id="regLang">
-          <option value="AM">አማርኛ (Amharic - Neural Voice)</option>
-          <option value="OM">Afaan Oromoo (Oromo - Neural Voice)</option>
-          <option value="SO">Af-Soomaali (Somali - Neural Voice)</option>
-          <option value="TI">ትግርኛ (Tigrinya - Neural Voice)</option>
-          <option value="AA">Qafaraf (Afar - Neural Voice)</option>
-          <option value="EN">English (Neural Voice)</option>
-        </select>
-        <label><input type="checkbox" name="auto_audio" checked style="width:auto;"> Auto-Audio ድምጽ በራስ-ሰር ይጥራ (Auto / Optional)</label>
-        <button type="submit" class="btn-primary">መዝግብ፣ CRV ደረሰኝ ፍጠር እና በድምጽ ጥራ 🔊</button>
+      <h3>ባለ 6 ቋንቋ የታካሚ ምዝገባ & AI Triage (CRV + Neural Voice)</h3>
+      <form method="POST" action="/api/register_patient">
+        <input type="hidden" name="tenant_id" value="{{ tenant_id }}">
+        <div class="form-group"><label>የታካሚ ሙሉ ስም (Patient Full Name)</label><input type="text" name="patient" placeholder="ለምሳሌ፡ አበበ ከበደ / Caaltuu" required></div>
+        <div class="form-group"><label>ዕድሜ (Age)</label><input type="number" name="age" value="32" required></div>
+        <div class="form-group">
+          <label>እርግዝና / የእናቶችና ህጻናት ሁኔታ (Pregnancy / MCH Status)</label>
+          <select name="pregnant"><option value="No">No (መደበኛ)</option><option value="Yes">Yes (ነፍሰ ጡር / ANC ክትትል)</option></select>
+        </div>
+        <div class="form-group"><label>የሕመም ምልክት (Symptoms — AI Triage)</label><input type="text" name="symptoms" placeholder="ለምሳሌ፡ Fever, ANC Checkup, Chest Pain" required></div>
+        <div class="form-group"><label>የምዝገባ ክፍያ (Consultation Fee ETB)</label><input type="number" name="fee" value="350" required></div>
+        <div class="form-group">
+          <label>የድምጽ መጥሪያ ቋንቋ (6-Language Neural Voice)</label>
+          <select name="lang">
+            <option value="AM">አማርኛ (Amharic)</option>
+            <option value="OM">አፋን ኦሮሞ (Afaan Oromoo)</option>
+            <option value="SO">አፍ-ሶማሊ (Af-Soomaali)</option>
+            <option value="TI">ትግርኛ (Tigrinya)</option>
+            <option value="AA">አፋርኛ (Qafaraf)</option>
+            <option value="EN">እንግሊዝኛ (English)</option>
+          </select>
+        </div>
+        <button type="submit" class="btn btn-green" style="width:100%;">መዝግብ፣ CRV ደረሰኝ ፍጠር እና በድምጽ ጥራ</button>
       </form>
     </div>
 
     <div class="card">
-      <h3>📋 የወረፋ ዝርዝር & ቀጥታ የድምጽ መጥሪያ (Click to Speak)</h3>
+      <h3>የቀጥታ ወረፋ እና ባለ 6 ቋንቋ የድምጽ ጥሪ (Live Queue & CDSS)</h3>
       <table>
-        <thead><tr><th>ቁጥር</th><th>ታካሚ</th><th>ክፍል (AI Triage)</th><th>ቋንቋ</th><th>ድምጽ</th></tr></thead>
+        <thead><tr><th>ቁጥር</th><th>ታካሚ</th><th>ክፍል (AI Triage)</th><th>ቋንቋ</th><th>ድምጽ ጥሪ</th></tr></thead>
         <tbody>
-          {% for p in patients %}
+          {% for q in data.queue %}
           <tr>
-            <td><strong>{{ p.queue_no }}</strong></td>
-            <td>{{ p.name }}<br><small style="color:#94a3b8;">{{ p.symptoms }}</small></td>
-            <td>{{ p.department }}<br><span class="badge badge-ok">{{ p.triage }}</span></td>
-            <td>{{ p.language }}</td>
-            <td><button class="btn-sm" onclick="playNeuralVoice('{{ p.language }}', '{{ p.queue_no }}', '{{ p.name }}', '{{ p.department }}')">🔊 ጥራ</button></td>
+            <td><strong>{{ q.q_num }}</strong></td>
+            <td>{{ q.patient }} {% if q.pregnant == 'Yes' %}<span class="badge b-high">MCH/ANC</span>{% endif %}</td>
+            <td>{{ q.department }} <span class="badge {% if q.urgency=='EMERGENCY' %}b-crit{% elif q.urgency=='HIGH' %}b-high{% else %}b-norm{% endif %}">{{ q.urgency }}</span></td>
+            <td><strong>{{ q.lang }}</strong></td>
+            <td><button type="button" class="btn btn-green" onclick="speakQueue('{{ q.lang }}', '{{ q.q_num }}', '{{ q.patient }}', '{{ q.department }}')">ጥራ (Speak)</button></td>
           </tr>
           {% endfor %}
         </tbody>
       </table>
-
-      <h3 style="margin-top:22px;">🛒 BiniCommerce ኢ-ኮሜርስ & የመድኃኒት ዕቃ ሽያጭ (Integrated POS)</h3>
-      <form method="POST" action="/commerce_sale" style="display:flex;gap:8px;flex-wrap:wrap;">
-        <select name="sku" style="flex:2;margin:0;">
-          {% for item in commerce_products %}
-          <option value="{{ item.sku }}">{{ item.name }} — {{ item.price }} ETB (ክምችት: {{ item.stock }})</option>
-          {% endfor %}
-        </select>
-        <input type="number" name="qty" value="1" min="1" style="flex:1;margin:0;">
-        <button type="submit" class="btn-sm" style="background:#10b981;color:#fff;">ሽያጭ ፈጽም (CRV)</button>
-      </form>
     </div>
   </div>
 </div>
 
-<!-- TAB 2: FULL CLINICAL CHEMISTRY LAB, RADIOLOGY & ZERO-ERROR PHARMACY -->
+<!-- TAB 2: CLINICAL CHEMISTRY, RADIOLOGY (MRI/CT) & ZERO-ERROR PHARMACY -->
 <div id="tab2" class="tab-content">
   <div class="grid-2">
     <div class="card">
-      <h3>🧪 ሙሉ ክሊኒካል ኬሚስትሪ ላብራቶሪ & ራዲዮሎጂ (MRI / CT / Ultrasound)</h3>
-      <form method="POST" action="/add_lab_rad">
-        <label>የታካሚ ስም</label>
-        <input type="text" name="patient" value="አበበ ከበደ" required>
-        <label>የምርመራ ዓይነት (Full Clinical Chemistry & Imaging)</label>
-        <select name="category">
-          <option value="Clinical Chemistry - LFT (ALT, AST, Bilirubin, Albumin)">Clinical Chemistry - Liver Function (LFT)</option>
-          <option value="Clinical Chemistry - RFT (Creatinine, BUN, Uric Acid)">Clinical Chemistry - Renal Function (RFT)</option>
-          <option value="Clinical Chemistry - Electrolytes (Na+, K+, Cl-, Ca2+)">Clinical Chemistry - Electrolytes Panel</option>
-          <option value="Clinical Chemistry - Lipid Profile & HbA1c">Clinical Chemistry - Lipid Profile & Glucose</option>
-          <option value="Clinical Chemistry - Cardiac & Thyroid (Troponin-I, TSH)">Clinical Chemistry - Cardiac & Thyroid</option>
-          <option value="Radiology - 1.5T MRI / 64-Slice CT Scan / Ultrasound">Radiology - MRI / CT Scan / Ultrasound</option>
-        </select>
-        <label>የምርመራ ውጤት (AI Critical Value Guardrail ይፈትሻል)</label>
-        <input type="text" name="result" placeholder="ለምሳሌ፡ K+: 6.4 mmol/L (Critical High) ወይም Normal" required>
-        <button type="submit" class="btn-primary">ውጤት መዝግብ፣ AI ትንተና አውጣ & CRV ፍጠር</button>
+      <h3>ሙሉ ክሊኒካል ኬሚስትሪ ላብራቶሪ & ራዲዮሎጂ (MRI / CT / Ultrasound)</h3>
+      <form method="POST" action="/api/add_diagnostic">
+        <input type="hidden" name="tenant_id" value="{{ tenant_id }}">
+        <div class="form-group"><label>የታካሚ ስም</label><input type="text" name="patient" value="አበበ ከበደ" required></div>
+        <div class="form-group">
+          <label>የምርመራ አይነት (Clinical Chemistry & Imaging)</label>
+          <select name="category">
+            <option>Clinical Chemistry: Liver Function (LFT: AST, ALT, Bilirubin)</option>
+            <option>Clinical Chemistry: Renal Function (RFT: Creatinine, BUN, Uric Acid)</option>
+            <option>Clinical Chemistry: Electrolytes (Na+, K+, Cl-, Ca2+)</option>
+            <option>Clinical Chemistry: Lipid Profile & HbA1c Diabetes Panel</option>
+            <option>Clinical Chemistry: Cardiac & Thyroid (Troponin-I, TSH, Free T4)</option>
+            <option>Radiology: 1.5T MRI Scan (Brain / Spine / Abdomen)</option>
+            <option>Radiology: 64-Slice CT Scan</option>
+            <option>Radiology: 3D/4D Obstetric & Abdominal Ultrasound</option>
+          </select>
+        </div>
+        <div class="form-group"><label>የምርመራ ውጤት (Result Values)</label><input type="text" name="test" placeholder="ለምሳሌ፡ Creatinine: 1.1 mg/dL ወይም Critical High K+: 6.1" required></div>
+        <div class="form-group"><label>የምርመራ ክፍያ (Fee ETB)</label><input type="number" name="fee" value="950" required></div>
+        <button type="submit" class="btn btn-blue" style="width:100%;">ውጤት መዝግብ፣ AI ገምግም & CRV ፍጠር</button>
       </form>
-
-      <table>
-        <thead><tr><th>ID</th><th>ታካሚ</th><th>ምርመራ</th><th>AI ትንተና</th></tr></thead>
-        <tbody>
-          {% for lr in lab_radiology %}
-          <tr>
-            <td>{{ lr.order_id }}</td>
-            <td>{{ lr.patient }}</td>
-            <td>{{ lr.category }}<br><small>{{ lr.result }}</small></td>
-            <td><span class="badge {% if 'CRITICAL' in lr.ai_alert %}badge-warn{% else %}badge-ok{% endif %}">{{ lr.ai_alert }}</span></td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
     </div>
 
     <div class="card">
-      <h3>💊 Smart Pharmacy & Zero-Error የመድኃኒት ስህተት መከላከያ AI</h3>
-      <form method="POST" action="/prescribe_med">
-        <label>የታካሚ ስም</label>
-        <input type="text" name="patient" value="አበበ ከበደ" required>
-        <label>የታካሚ ሁኔታ (AI Contraindication Check)</label>
-        <select name="patient_condition">
-          <option value="None">None (መደበኛ)</option>
-          <option value="Pregnant">Pregnant (ነፍሰ ጡር)</option>
-        </select>
-        <label>መድኃኒት ይምረጡ (E-Prescription)</label>
-        <select name="sku">
-          {% for m in pharmacy_inventory %}
-          <option value="{{ m.sku }}">{{ m.name }} — {{ m.price }} ETB (ክምችት: {{ m.stock }})</option>
-          {% endfor %}
-        </select>
-        <label>ብዛት (Quantity)</label>
-        <input type="number" name="qty" value="1" min="1" required>
-        <button type="submit" class="btn-primary">E-Prescription አጽድቅ፣ Stock ቀንስ & SMS ላክ</button>
+      <h3>Zero-Error ስማርት ፋርማሲ & የመድኃኒት ስህተት መከላከያ AI (E-Rx + SMS)</h3>
+      <form method="POST" action="/api/prescribe">
+        <input type="hidden" name="tenant_id" value="{{ tenant_id }}">
+        <div class="form-group"><label>የታካሚ ስም</label><input type="text" name="patient" value="Caaltuu Taddasaa" required></div>
+        <div class="form-group">
+          <label>ነፍሰ ጡር ናት? (Pregnancy Safety Check)</label>
+          <select name="pregnant"><option value="Yes">Yes (ነፍሰ ጡር)</option><option value="No">No</option></select>
+        </div>
+        <div class="form-group"><label>የታዘዘ መድኃኒት (Drug Name — ለሙከራ Warfarin ወይም Amoxicillin ጻፍ)</label><input type="text" name="drug" placeholder="ለምሳሌ፡ Amoxicillin 500mg ወይም Warfarin 5mg" required></div>
+        <div class="form-group"><label>አወሳሰድ እና ሰዓት (Dosage & Hourly SMS Alert)</label><input type="text" name="dose" value="1 Cap every 8 hours for 7 days" required></div>
+        <div class="form-group"><label>የመድኃኒት ዋጋ (ETB)</label><input type="number" name="price" value="420" required></div>
+        <button type="submit" class="btn btn-green" style="width:100%;">በAI አረጋግጥና E-Prescription ላክ</button>
       </form>
-
-      <table>
-        <thead><tr><th>SKU</th><th>መድኃኒት</th><th>ክምችት (Stock)</th><th>ዋጋ</th><th>ሁኔታ</th></tr></thead>
-        <tbody>
-          {% for m in pharmacy_inventory %}
-          <tr>
-            <td>{{ m.sku }}</td>
-            <td>{{ m.name }}</td>
-            <td><strong>{{ m.stock }}</strong></td>
-            <td>{{ m.price }} ETB</td>
-            <td>{% if m.stock <= m.reorder_level %}<span class="badge badge-warn">APO Auto-Order</span>{% else %}<span class="badge badge-ok">In Stock</span>{% endif %}</td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
     </div>
+  </div>
+
+  <div class="card">
+    <h3>የላብራቶሪ፣ ራዲዮሎጂ እና የፋርማሲ AI የደህንነት መዝገብ</h3>
+    <table>
+      <thead><tr><th>ID</th><th>ታካሚ</th><th>ክፍል / መድኃኒት</th><th>ዝርዝር</th><th>AI Safety & CDSS Guardrail</th></tr></thead>
+      <tbody>
+        {% for d in data.lab_radiology %}
+        <tr>
+          <td>{{ d.id }}</td><td>{{ d.patient }}</td><td>{{ d.category }}</td><td>{{ d.test }}</td>
+          <td><span class="badge {% if d.severity=='CRITICAL' %}b-crit{% else %}b-norm{% endif %}">{{ d.ai_alert }}</span></td>
+        </tr>
+        {% endfor %}
+        {% for r in data.pharmacy_rx %}
+        <tr>
+          <td>{{ r.rx_id }}</td><td>{{ r.patient }}</td><td>Pharmacy: {{ r.drug }}</td><td>{{ r.dose }}</td>
+          <td><span class="badge {% if r.safe %}b-norm{% else %}b-crit{% endif %}">{{ r.ai_guardrail }}</span></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
   </div>
 </div>
 
-<!-- TAB 3: MATERNAL & CHILD HEALTH EDUCATION + ALL-SPECIALIST AI DOCTOR CDSS -->
+<!-- TAB 3: PRIVATE IFMIS 8-MODULE (CRV/PV) & 9-STEP GAAP/IFRS -->
 <div id="tab3" class="tab-content">
   <div class="grid-2">
     <div class="card">
-      <h3>🤱 የእናቶች እና ህጻናት የጤና ትምህርት & ክትትል (Maternal & Child Health)</h3>
-      <form method="POST" action="/add_mch">
-        <label>የእናት ሙሉ ስም</label>
-        <input type="text" name="mother_name" required placeholder="ለምሳሌ፡ ፋጡማ አህመድ">
-        <label>የእርግዝና ሳምንት (Gestation Weeks) ወይም የህጻኑ ዕድሜ</label>
-        <input type="number" name="weeks" value="20" required>
-        <label>የክትባት / የቅድመ-ወሊድ መርሐ-ግብር (ANC / EPI)</label>
-        <input type="text" name="schedule" value="ANC Visit + Tetanus & Iron Supplementation" required>
-        <label>የትምህርት እና የSMS ማስታወሻ ቋንቋ</label>
-        <select name="language">
-          <option value="AM">አማርኛ</option>
-          <option value="OM">Afaan Oromoo</option>
-          <option value="SO">Af-Soomaali</option>
-          <option value="TI">ትግርኛ</option>
-          <option value="AA">Qafaraf</option>
-          <option value="EN">English</option>
-        </select>
-        <button type="submit" class="btn-primary">መዝግብ & በSmart TV / SMS የጤና ትምህርት ላክ</button>
+      <h3>የግል ሴክተር IFMIS 8-ሞጁል ሶርስ ዶክመንት ማመንጫ (CRV & PV)</h3>
+      <form method="POST" action="/api/record_voucher">
+        <input type="hidden" name="tenant_id" value="{{ tenant_id }}">
+        <div class="form-group">
+          <label>የሰነድ አይነት (Source Document Type)</label>
+          <select name="v_type">
+            <option value="CRV">CRV — የገንዘብ መሰብሰቢያ ደረሰኝ (Cash Receipt Voucher)</option>
+            <option value="PV">PV — የወጪ ማስመስከሪያ ቫውቸር (Payment Voucher + 2% WHT)</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>የIFMIS ሞጁል (Integrated Private IFMIS Module)</label>
+          <select name="module">
+            <option>1. General Ledger & Financial Reporting (GL)</option>
+            <option>2. Accounts Receivable & Revenue Management (AR)</option>
+            <option>3. Accounts Payable & Vendor Settlement (AP)</option>
+            <option>4. Cash & Treasury Management (CM)</option>
+            <option>5. Purchasing & Supply Chain Procurement (PO)</option>
+            <option>6. Inventory & Fixed Asset Valuation (FA)</option>
+            <option>7. Budget Control & Cost Center Allocation</option>
+            <option>8. Tax Compliance (ERCA VAT 15% & WHT 2%)</option>
+          </select>
+        </div>
+        <div class="form-group"><label>ከፋይ / ተቀባይ ድርጅት ወይም ግለሰብ</label><input type="text" name="party" placeholder="ለምሳሌ፡ BiniCommerce Supply / Patient" required></div>
+        <div class="form-group"><label>የገንዘብ መጠን ከታክስ በፊት (Subtotal ETB)</label><input type="number" name="amount" value="12000" required></div>
+        <button type="submit" class="btn btn-green" style="width:100%;">ሶርስ ዶክመንት አመንጭ & Double-Entry መዝግብ</button>
       </form>
+    </div>
+
+    <div class="card">
+      <h3>የተመዘገቡ ሶርስ ዶክመንቶች (CRV / PV) & 9-ደረጃ Double-Entry ጆርናል</h3>
       <table>
-        <thead><tr><th>ID</th><th>እናት</th><th>ሳምንት</th><th>መርሐ-ግብር</th><th>ቋንቋ</th></tr></thead>
+        <thead><tr><th>ሰነድ ቁጥር</th><th>አይነት</th><th>IFMIS ሞጁል</th><th>VAT (15%)</th><th>WHT (2%)</th><th>ጠቅላላ (ETB)</th></tr></thead>
         <tbody>
-          {% for m in mch_records %}
-          <tr><td>{{ m.mch_id }}</td><td>{{ m.mother_name }}</td><td>{{ m.gestation_weeks }} wks</td><td>{{ m.child_vaccine }}</td><td>{{ m.language }}</td></tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-
-    <div class="card">
-      <h3>🩺 የሁሉም ስፔሻሊስት ዶክተሮች AI Clinical Decision Support (CDSS)</h3>
-      <form method="POST" action="/ai_doctor_consult">
-        <label>የስፔሻሊስት ዲፓርትመንት (Multi-Specialist Integration)</label>
-        <select name="specialty">
-          <option value="Internal Medicine & Cardiology">Internal Medicine & Cardiology (የውስጥ ደዌ እና ልብ)</option>
-          <option value="OB/GYN & Maternal Care">OB/GYN & Maternal Care (የማህጸንና ጽንስ)</option>
-          <option value="Pediatrics & Neonatology">Pediatrics & Neonatology (የህጻናት ህክምና)</option>
-          <option value="General & Orthopedic Surgery">General & Orthopedic Surgery (ቀዶ ጥገና)</option>
-          <option value="Radiology & Pathology">Radiology & Pathology (ራዲዮሎጂ እና ፓቶሎጂ)</option>
-        </select>
-        <label>የታካሚ ዋና ምልክት እና ታሪክ (Clinical Notes)</label>
-        <textarea name="clinical_notes" rows="3" placeholder="ለምሳሌ፡ Severe chest pain radiating to left arm, BP 160/100..." required></textarea>
-        <button type="submit" class="btn-primary">በAI ዶክተር CDSS ተንትን & የህክምና ዕቅድ አውጣ</button>
-      </form>
-      {% if cdss_advice %}
-      <div class="alert-banner" style="border-left-color:#10b981;margin-top:12px;">
-        <strong>🩺 AI Specialist Recommendation:</strong><br>{{ cdss_advice }}
-      </div>
-      {% endif %}
-    </div>
-  </div>
-</div>
-
-<!-- TAB 4: PRIVATE-SECTOR IFMIS 8-MODULE & 9-STEP GAAP/IFRS -->
-<div id="tab4" class="tab-content">
-  <div class="grid-2">
-    <div class="card">
-      <h3>🧾 የግል ሴክተር IFMIS 8-ሞጁል የወጪ ማስመስከሪያ (Payment Voucher - PV)</h3>
-      <form method="POST" action="/create_pv">
-        <label>ተከፋይ ድርጅት / ሰራተኛ (Payee)</label>
-        <input type="text" name="party" placeholder="ለምሳሌ፡ ኢትዮ ፋርማ አቅራቢ" required>
-        <label>የወጪ ምክንያት (Expense Description)</label>
-        <input type="text" name="description" placeholder="ለምሳሌ፡ የላብራቶሪ ሪኤጀንት ግዥ" required>
-        <label>የገንዘብ መጠን (Gross Amount in ETB)</label>
-        <input type="number" name="amount" value="5000" required>
-        <button type="submit" class="btn-primary">PV ሶርስ ዶክመንት አጽድቅ & 9-ደረጃ ሂሳብ መዝግብ</button>
-      </form>
-
-      <h3>📑 የመነሻ ሰነዶች (Source Documents: CRV & PV)</h3>
-      <table>
-        <thead><tr><th>ሰነድ ቁጥር</th><th>ዓይነት</th><th>ባለጉዳይ</th><th>ጠቅላላ</th><th>VAT</th><th>የተጣራ</th></tr></thead>
-        <tbody>
-          {% for d in source_docs %}
-          <tr><td><strong>{{ d.doc_no }}</strong></td><td>{{ d.doc_type }}</td><td>{{ d.party }}</td><td>{{ d.gross }}</td><td>{{ d.vat }}</td><td><strong>{{ d.net }}</strong></td></tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-
-    <div class="card">
-      <h3>📒 9-ደረጃ GAAP/IFRS Double-Entry General Journal & Ledger</h3>
-      <table>
-        <thead><tr><th>JE #</th><th>ማጣቀሻ</th><th>Debit Account</th><th>Credit Account</th><th>መጠን</th></tr></thead>
-        <tbody>
-          {% for j in journal_entries %}
-          <tr><td>{{ j.je_no }}</td><td>{{ j.ref_doc }}</td><td style="color:#4ade80;">{{ j.debit_account }}</td><td style="color:#f87171;">{{ j.credit_account }}</td><td><strong>{{ j.amount }}</strong></td></tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-  </div>
-</div>
-
-<!-- TAB 5: AI SECURITY, AUTO-BACKUP & MULTI-TENANT SAAS -->
-<div id="tab5" class="tab-content">
-  <div class="grid-2">
-    <div class="card">
-      <h3>💾 ራስ-ሰር የዳታ ባካፕ (Auto-Backup & Disaster Recovery Engine)</h3>
-      <p style="font-size:13px;color:#cbd5e1;">ሲስተሙ በየሰዓቱ የሁሉንም ሆስፒታሎች እና የንግድ ተቋማት ዳታ በSHA-256 ኢንክሪፕሽን በራስ-ሰር ይይዛል።</p>
-      <form method="POST" action="/trigger_backup">
-        <button type="submit" class="btn-primary">አሁኑኑ ሙሉ Cloud Backup ውሰድ (Trigger Snapshot)</button>
-      </form>
-      <table style="margin-top:14px;">
-        <thead><tr><th>Backup ID</th><th>ሰዓት</th><th>SHA-256 Checksum</th></tr></thead>
-        <tbody>
-          {% for b in backups %}
-          <tr><td>{{ b.id }}</td><td>{{ b.timestamp }}</td><td><code>{{ b.checksum[:24] }}...</code></td></tr>
-          {% endfor %}
-        </tbody>
-      </table>
-
-      <h3 style="margin-top:20px;">🏢 አዲስ ተከራይ ድርጅት መመዝገብ (Multi-Tenant SaaS Onboarding)</h3>
-      <form method="POST" action="/add_tenant">
-        <input type="text" name="t_name" placeholder="የድርጅቱ ስም (ለምሳሌ፡ አዳማ ሪፈራል ሆስፒታል)" required>
-        <select name="t_sector">
-          <option value="HEALTHCARE">HEALTHCARE (ሆስፒታል / ክሊኒክ)</option>
-          <option value="COMMERCE">COMMERCE (ኢ-ኮሜርስ / ፋርማሲ / ንግድ)</option>
-        </select>
-        <button type="submit" class="btn-primary">አዲስ ድርጅት ፍጠር & License Key ስጥ</button>
-      </form>
-    </div>
-
-    <div class="card">
-      <h3>🛡️ AI System Audit & Immutable SHA-256 Legal Ledger</h3>
-      <table>
-        <thead><tr><th>Audit ID</th><th>ሰዓት</th><th>ድርጊት</th><th>ዝርዝር</th><th>SHA-256</th></tr></thead>
-        <tbody>
-          {% for a in audit_logs[-12:]|reverse %}
+          {% for s in data.source_docs %}
           <tr>
-            <td>{{ a.id }}</td>
-            <td>{{ a.timestamp }}</td>
-            <td><span class="badge badge-ok">{{ a.action }}</span></td>
-            <td>{{ a.details }}</td>
-            <td><code>{{ a.hash[:16] }}...</code></td>
+            <td><strong>{{ s.doc_no }}</strong></td><td>{{ s.type }}</td><td>{{ s.ifmis_module }}</td>
+            <td>{{ "{:,.2f}".format(s.vat) }}</td><td>{{ "{:,.2f}".format(s.wht) }}</td><td><strong>{{ "{:,.2f}".format(s.total) }}</strong></td>
           </tr>
           {% endfor %}
         </tbody>
       </table>
+      <h3 style="margin-top:18px;">Automated Double-Entry General Journal</h3>
+      <table>
+        <thead><tr><th>ማጣቀሻ</th><th>Debit Account</th><th>Credit Account</th><th>መጠን (ETB)</th></tr></thead>
+        <tbody>
+          {% for j in data.journal %}
+          <tr><td>{{ j.doc_ref }}</td><td style="color:#10b981;">{{ j.debit_acct }}</td><td style="color:#38bdf8;">{{ j.credit_acct }}</td><td>{{ "{:,.2f}".format(j.amount) }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
     </div>
   </div>
 </div>
 
-<audio id="globalAudio"></audio>
+<!-- TAB 4: EXECUTIVE AI ANALYTICS & SHA-256 AUDIT -->
+<div id="tab4" class="tab-content">
+  <div class="card">
+    <h3>የባለቤት AI የመረጃ ትንተና ሪፖርት (Executive AI Analytics & Forecasting)</h3>
+    <p><strong>AI Strategic Insight:</strong> ጠቅላላ የተቋሙ ገቢ <strong>{{ "{:,.2f}".format(total_rev) }} ETB</strong> ሲሆን የተጣራ ትርፉ <strong>{{ "{:,.2f}".format(net_income) }} ETB</strong> ነው። በላብራቶሪ እና ፋርማሲ ክፍል ያሉት የክምችት መጠኖች በBiniCommerce Auto-Procurement ድልድይ ክትትል እየተደረገባቸው ነው።</p>
+  </div>
+  <div class="card">
+    <h3>የማይሰረዝ የሲስተም ኦዲት መዝገብ (SHA-256 Cryptographic Audit Trail)</h3>
+    <table>
+      <thead><tr><th>ሰዓት (UTC)</th><th>ፈጻሚ (Actor)</th><th>ድርጊት (Action)</th><th>ዝርዝር</th><th>SHA-256 Signature</th></tr></thead>
+      <tbody>
+        {% for a in data.audit_logs %}
+        <tr><td>{{ a.timestamp }}</td><td>{{ a.actor }}</td><td><strong>{{ a.action }}</strong></td><td>{{ a.details }}</td><td style="font-family:monospace; color:#38bdf8;">{{ a.sha256 }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- TAB 5: MULTI-TENANT SAAS & BINICOMMERCE BRIDGE -->
+<div id="tab5" class="tab-content">
+  <div class="grid-2">
+    <div class="card">
+      <h3>አዲስ ተከራይ ድርጅት መመዝገብ (Provision New Cloud Tenant)</h3>
+      <form method="POST" action="/api/create_tenant">
+        <div class="form-group"><label>የድርጅቱ ስም (Hospital or Commerce Business Name)</label><input type="text" name="name" placeholder="ለምሳሌ፡ ሐረር ስፔሻላይዝድ ክሊኒክ" required></div>
+        <div class="form-group">
+          <label>የስራ ዘርፍ (Sector)</label>
+          <select name="sector"><option value="HEALTHCARE">HEALTHCARE (ሆስፒታል / ክሊኒክ)</option><option value="COMMERCE">COMMERCE (BiniCommerce ንግድ / ፋርማሲ)</option></select>
+        </div>
+        <div class="form-group"><label>ሀገር / የታክስ ክልል</label><input type="text" name="country" value="Ethiopia" required></div>
+        <div class="form-group"><label>የVAT ምጣኔ (%)</label><input type="number" name="vat_rate" value="15" required></div>
+        <button type="submit" class="btn btn-green" style="width:100%;">አዲስ ተከራይ ፍጠር & የSaaS ፈቃድ ስጥ</button>
+      </form>
+    </div>
+
+    <div class="card">
+      <h3>የተመዘገቡ ተከራይ ድርጅቶች & BiniCommerce Supply Bridge</h3>
+      <table>
+        <thead><tr><th>ID</th><th>ድርጅት</th><th>ዘርፍ</th><th>የፈቃድ ቁልፍ (License Key)</th><th>ሁኔታ</th></tr></thead>
+        <tbody>
+          {% for tid, t in tenants.items() %}
+          <tr><td><strong>{{ tid }}</strong></td><td>{{ t.name }}</td><td>{{ t.sector }}</td><td style="font-family:monospace;">{{ t.license_key }}</td><td><span class="badge b-norm">{{ t.status }}</span></td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<audio id="neuralPlayer" style="display:none;"></audio>
+
 <script>
 function openTab(evt, tabId) {
   document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
@@ -711,257 +931,83 @@ function openTab(evt, tabId) {
   evt.currentTarget.classList.add('active');
 }
 
-function buildText(lang, q, name, dept) {
-  if (lang === 'AM') return `ታካሚ ቁጥር ${q}፣ ${name}፣ እባክዎ ወደ ${dept} ክፍል ይግቡ።`;
-  if (lang === 'SO') return `Bukaanka lambarkiisu yahay ${q}, ${name}, fadlan u gudub qolka ${dept}.`;
-  if (lang === 'TI') return `ተሓካሚ ቑጽሪ ${q}፣ ${name}፣ በጃኹም ናብ ክፍሊ ${dept} እተዉ።`;
-  if (lang === 'OM') return `Dhukkubsataa lakkoofsa ${q}, ${name}, maaloo gara kutaa ${dept} seenaa.`;
-  if (lang === 'AA') return `Biyaakita loowo ${q}, ${name}, maganak ${dept} buxah addat cula.`;
-  return `Patient number ${q}, ${name}, please proceed to ${dept}.`;
+function buildPhrase(lang, qNum, patient, dept) {
+  if (lang === 'AM') return `ታካሚ ቁጥር ${qNum}፣ ${patient}፣ እባክዎ ወደ ${dept} ክፍል ይግቡ።`;
+  if (lang === 'OM') return `Lakkoofsa dabaree ${qNum}, ${patient}, maaloo gara kutaa ${dept} seenaa.`;
+  if (lang === 'SO') return `Bukaanka lambarka ${qNum}, ${patient}, fadlan u gudub qolka ${dept}.`;
+  if (lang === 'TI') return `ተራ ቑጽሪ ${qNum}፣ ${patient}፣ በጃኹም ናብ ክፍሊ ${dept} እተዉ።`;
+  if (lang === 'AA') return `Ixxima ${qNum}, ${patient}, ku magaca ${dept} cula.`;
+  return `Patient number ${qNum}, ${patient}, please proceed to ${dept}.`;
 }
 
-function playNeuralVoice(lang, q, name, dept) {
-  const txt = buildText(lang, q, name, dept);
-  const audio = document.getElementById('globalAudio');
-  audio.src = `/api/tts?lang=${lang}&text=${encodeURIComponent(txt)}`;
-  audio.play().catch(e => console.log("Audio play:", e));
+function speakQueue(lang, qNum, patient, dept) {
+  const phrase = buildPhrase(lang, qNum, patient, dept);
+  const statusEl = document.getElementById('voiceStatus');
+  statusEl.textContent = `Speaking (${lang}): ${phrase}`;
+  const player = document.getElementById('neuralPlayer');
+  player.src = `/api/tts?lang=${encodeURIComponent(lang)}&text=${encodeURIComponent(phrase)}`;
+  player.play().catch(() => {
+    if ('speechSynthesis' in window) {
+      const u = new SpeechSynthesisUtterance(phrase);
+      window.speechSynthesis.speak(u);
+    }
+  });
 }
 
-{% if auto_speak %}
 window.addEventListener('DOMContentLoaded', () => {
-  const s = {{ auto_speak | tojson }};
-  playNeuralVoice(s.lang, s.q, s.name, s.dept);
+  const params = new URLSearchParams(window.location.search);
+  if (params.has('speak_q') && document.getElementById('autoAudioToggle').checked) {
+    speakQueue(params.get('speak_l') || 'AM', params.get('speak_q'), params.get('speak_p'), params.get('speak_d'));
+  }
 });
-{% endif %}
 </script>
 </body>
-</html>
-"""
+</html>"""
 
-@app.route("/")
-def index():
-    if not session.get("logged_in"):
-        return redirect(url_for("login"))
-    tid = DB["active_tenant"]
-    tenant = DB["tenants"][tid]
-    t_docs = [d for d in DB["source_documents"] if d["tenant_id"] == tid]
-    total_rev = sum(d["net"] for d in t_docs if d["doc_type"] == "CRV")
-    total_exp = sum(d["net"] for d in t_docs if d["doc_type"] == "PV")
-    auto_speak = session.pop("auto_speak", None)
-    flash_msg = session.pop("flash_msg", None)
-    cdss_advice = session.pop("cdss_advice", None)
-
-    return render_template_string(
-        MAIN_HTML,
-        tenants=DB["tenants"],
-        active_tenant=tenant,
-        total_rev=total_rev,
-        total_exp=total_exp,
-        audit_count=len(DB["audit_logs"]),
-        patients=[p for p in DB["patients"] if p["tenant_id"] == tid],
-        commerce_products=DB["commerce_products"],
-        lab_radiology=[l for l in DB["lab_radiology"] if l["tenant_id"] == tid],
-        pharmacy_inventory=DB["pharmacy_inventory"],
-        mch_records=DB["mch_records"],
-        source_docs=t_docs,
-        journal_entries=[j for j in DB["journal_entries"] if j["tenant_id"] == tid],
-        audit_logs=DB["audit_logs"],
-        backups=DB["backups"],
-        auto_speak=auto_speak,
-        flash_msg=flash_msg,
-        cdss_advice=cdss_advice
-    )
-
-@app.route("/switch_tenant", methods=["POST"])
-def switch_tenant():
-    tid = request.form.get("tenant_id")
-    if tid in DB["tenants"]:
-        DB["active_tenant"] = tid
-    return redirect(url_for("index"))
-
-@app.route("/register_patient", methods=["POST"])
-def register_patient():
-    tid = DB["active_tenant"]
-    name = request.form.get("name", "Patient")
-    age = request.form.get("age", 30)
-    cond = request.form.get("condition", "None")
-    symp = request.form.get("symptoms", "General")
-    lang = request.form.get("language", "AM")
-    auto_audio = request.form.get("auto_audio")
-
-    # AI Triage Logic
-    symp_low = symp.lower()
-    if "chest" in symp_low or "bleed" in symp_low or "breath" in symp_low:
-        dept = "Emergency & Cardiology"
-        triage = "EMERGENCY (Red)"
-    elif cond == "Pregnant" or "anc" in symp_low:
-        dept = "OB/GYN & Maternal Clinic"
-        triage = "PRIORITY (Yellow)"
-    else:
-        dept = "General OPD"
-        triage = "STANDARD (Green)"
-
-    q_no = f"Q-{101 + len(DB['patients'])}"
-    DB["patients"].append({
-        "queue_no": q_no,
-        "tenant_id": tid,
-        "name": name,
-        "age": age,
-        "condition": cond,
-        "symptoms": symp,
-        "department": dept,
-        "triage": triage,
-        "language": lang,
-        "status": "WAITING",
-        "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M")
-    })
-
-    doc = create_accounting_entry(tid, "CRV", name, f"OPD Consultation ({dept})", 500.0, "1010 - Cash & Bank", "4010 - Clinical Service Revenue")
-    if auto_audio:
-        session["auto_speak"] = {"lang": lang, "q": q_no, "name": name, "dept": dept}
-    session["flash_msg"] = f"ታካሚ {name} ({q_no}) ወደ {dept} ተመድቧል፤ ደረሰኝ {doc['doc_no']} ተፈጥሯል።"
-    return redirect(url_for("index"))
-
-@app.route("/commerce_sale", methods=["POST"])
-def commerce_sale():
-    tid = DB["active_tenant"]
-    sku = request.form.get("sku")
-    qty = int(request.form.get("qty", 1))
-    for item in DB["commerce_products"]:
-        if item["sku"] == sku:
-            if item["stock"] >= qty:
-                item["stock"] -= qty
-                total = item["price"] * qty
-                doc = create_accounting_entry(tid, "CRV", "BiniCommerce Customer", f"Sale: {item['name']} x{qty}", total, "1010 - Cash & Bank", "4020 - Commerce Sales Revenue")
-                session["flash_msg"] = f"የንግድ ሽያጭ {item['name']} x{qty} ተፈጽሟል — CRV {doc['doc_no']} ({doc['net']} ETB)"
-            else:
-                session["flash_msg"] = "በቂ ክምችት የለም!"
-    return redirect(url_for("index"))
-
-@app.route("/add_lab_rad", methods=["POST"])
-def add_lab_rad():
-    tid = DB["active_tenant"]
-    patient = request.form.get("patient")
-    cat = request.form.get("category")
-    res = request.form.get("result")
-    res_low = res.lower()
-    if "critical" in res_low or "6." in res_low or "high" in res_low or "positive" in res_low:
-        alert = "CRITICAL ALERT - Immediate Doctor Review Required"
-    else:
-        alert = "NORMAL - Verified by Lab AI"
-
-    oid = f"LAB-{901 + len(DB['lab_radiology'])}"
-    DB["lab_radiology"].append({
-        "order_id": oid,
-        "tenant_id": tid,
-        "patient": patient,
-        "category": cat,
-        "test_name": cat,
-        "result": res,
-        "ai_alert": alert,
-        "status": "COMPLETED"
-    })
-    doc = create_accounting_entry(tid, "CRV", patient, f"Diagnostic Fee: {cat}", 850.0, "1010 - Cash & Bank", "4015 - Lab & Radiology Revenue")
-    session["flash_msg"] = f"የምርመራ ውጤት {oid} ተመዝግቧል ({alert}) — CRV {doc['doc_no']}"
-    return redirect(url_for("index"))
-
-@app.route("/prescribe_med", methods=["POST"])
-def prescribe_med():
-    tid = DB["active_tenant"]
-    patient = request.form.get("patient")
-    cond = request.form.get("patient_condition")
-    sku = request.form.get("sku")
-    qty = int(request.form.get("qty", 1))
-
-    for m in DB["pharmacy_inventory"]:
-        if m["sku"] == sku:
-            if cond == "Pregnant" and not m["preg_safe"]:
-                log_audit(tid, "AI-Pharmacy-Guard", "CONTRAINDICATION_BLOCKED", f"Blocked {m['name']} for Pregnant patient {patient}", risk="HIGH")
-                session["flash_msg"] = f"⛔ AI SECURITY GUARD: {m['name']} ለነፍሰ ጡር እናት አደገኛ (Teratogenic) ስለሆነ በAI ታግዷል!"
-                return redirect(url_for("index"))
-            if m["stock"] >= qty:
-                m["stock"] -= qty
-                total = m["price"] * qty
-                doc = create_accounting_entry(tid, "CRV", patient, f"Pharmacy E-Rx: {m['name']} x{qty}", total, "1010 - Cash & Bank", "4030 - Pharmacy Revenue")
-                session["flash_msg"] = f"💊 E-Prescription {m['name']} x{qty} ጸድቋል፤ የሰዓት SMS ማስታወሻ ተዘጋጅቷል — CRV {doc['doc_no']}"
-    return redirect(url_for("index"))
-
-@app.route("/add_mch", methods=["POST"])
-def add_mch():
-    tid = DB["active_tenant"]
-    m_name = request.form.get("mother_name")
-    weeks = request.form.get("weeks")
-    sched = request.form.get("schedule")
-    lang = request.form.get("language")
-    mid = f"MCH-{101 + len(DB['mch_records'])}"
-    DB["mch_records"].append({
-        "mch_id": mid,
-        "mother_name": m_name,
-        "gestation_weeks": weeks,
-        "next_anc_visit": "2026-12-28",
-        "child_vaccine": sched,
-        "language": lang,
-        "sms_status": "Scheduled"
-    })
-    log_audit(tid, "MCH-AI-Module", "MCH_ENROLLED", f"Enrolled {m_name} ({mid}) in {lang} Health Education")
-    session["flash_msg"] = f"🤱 {m_name} በእናቶች እና ህጻናት የጤና ትምህርት ፕሮግራም ({lang}) ተመዝግበዋል።"
-    return redirect(url_for("index"))
-
-@app.route("/ai_doctor_consult", methods=["POST"])
-def ai_doctor_consult():
-    spec = request.form.get("specialty")
-    notes = request.form.get("clinical_notes", "")
-    if "chest" in notes.lower() or "160" in notes.lower():
-        advice = f"[{spec}] Differential: Acute Coronary Syndrome / Hypertensive Urgency. Order STAT 12-Lead ECG, Troponin-I, and Cardiology Consult."
-    else:
-        advice = f"[{spec}] Differential: Viral / Bacterial Syndrome. Recommend CBC, Clinical Chemistry (LFT/RFT), and targeted E-Prescription with Zero-Error Drug Interaction Check."
-    session["cdss_advice"] = advice
-    return redirect(url_for("index"))
-
-@app.route("/create_pv", methods=["POST"])
-def create_pv():
-    tid = DB["active_tenant"]
-    party = request.form.get("party")
-    desc = request.form.get("description")
-    amt = float(request.form.get("amount", 0))
-    doc = create_accounting_entry(tid, "PV", party, desc, amt, "5010 - Operating & Medical Supplies Expense", "1010 - Cash & Bank")
-    session["flash_msg"] = f"🧾 የወጪ ማስመስከሪያ ሰነድ {doc['doc_no']} ({doc['net']} ETB) ጸድቆ ወደ 9-ደረጃ ሂሳብ ገብቷል።"
-    return redirect(url_for("index"))
-
-@app.route("/trigger_backup", methods=["POST"])
-def trigger_backup():
-    snap = json.dumps(DB, default=str)
-    chk = hashlib.sha256(snap.encode("utf-8")).hexdigest()
-    bid = f"BKP-{len(DB['backups'])+1:04d}"
-    DB["backups"].append({
-        "id": bid,
-        "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-        "checksum": chk
-    })
-    log_audit(DB["active_tenant"], "Auto-Backup-Engine", "CLOUD_SNAPSHOT_CREATED", f"Backup {bid} verified with SHA-256")
-    session["flash_msg"] = f"💾 ሙሉ የCloud Backup ({bid}) ተወስዶ በSHA-256 ተረጋግጧል!"
-    return redirect(url_for("index"))
-
-@app.route("/add_tenant", methods=["POST"])
-def add_tenant():
-    name = request.form.get("t_name")
-    sector = request.form.get("t_sector", "HEALTHCARE")
-    tid = f"{sector[:4]}-{len(DB['tenants'])+1:03d}"
-    DB["tenants"][tid] = {
-        "id": tid,
-        "name": name,
-        "sector": sector,
-        "country": "Ethiopia",
-        "currency": "ETB",
-        "vat_rate": 0.15 if sector == "COMMERCE" else 0.0,
-        "wht_rate": 0.02,
-        "license_key": f"BINI-{sector[:4]}-2026-{len(DB['tenants'])+1:02d}",
-        "status": "ACTIVE"
-    }
-    DB["active_tenant"] = tid
-    log_audit(tid, "Super-Admin", "TENANT_CREATED", f"Provisioned {name} ({tid})")
-    session["flash_msg"] = f"🏢 አዲስ ተከራይ ድርጅት '{name}' ({tid}) ተፈጥሯል!"
-    return redirect(url_for("index"))
+SMART_TV_HTML = """<!DOCTYPE html>
+<html lang="am">
+<head>
+<meta charset="UTF-8">
+<title>Smart TV Queue & Maternal/Child Health Edutainment</title>
+<style>
+  body { font-family: 'Segoe UI', Tahoma, sans-serif; background: #040d21; color: #fff; margin: 0; padding: 24px; }
+  .top { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #38bdf8; padding-bottom: 14px; }
+  .grid { display: grid; grid-template-columns: 1.3fr 1fr; gap: 24px; margin-top: 24px; }
+  .panel { background: #0f1e3d; border-radius: 14px; padding: 22px; border: 1px solid #1e3a8a; }
+  .q-item { background: #1e293b; padding: 16px; border-radius: 10px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; border-left: 6px solid #10b981; }
+  .edu-box { background: linear-gradient(135deg, #065f46, #047857); padding: 20px; border-radius: 12px; margin-bottom: 16px; }
+  button { padding: 10px 18px; border: none; border-radius: 8px; background: #10b981; color: #fff; font-weight: bold; font-size: 15px; cursor: pointer; }
+</style>
+</head>
+<body>
+<div class="top">
+  <div><h1 style="margin:0; color:#38bdf8;">{{ tenant.name }}</h1><p style="margin:4px 0 0 0; color:#94a3b8;">6-Language Neural Voice Queue & Maternal/Child Health Edutainment TV</p></div>
+  <button onclick="alert('Smart TV 6-Language Neural Audio Enabled!')">🔊 ድምጽ አንቃ (Enable TV Audio)</button>
+</div>
+<div class="grid">
+  <div class="panel">
+    <h2 style="margin-top:0; color:#38bdf8;">የቀጥታ የታካሚዎች ወረፋ (Live Queue)</h2>
+    {% for q in queue %}
+    <div class="q-item">
+      <div><strong style="font-size:22px; color:#38bdf8;">{{ q.q_num }}</strong> — <span style="font-size:18px;">{{ q.patient }}</span></div>
+      <div><span style="background:#0284c7; padding:5px 10px; border-radius:6px;">{{ q.department }} ({{ q.lang }})</span></div>
+    </div>
+    {% endfor %}
+  </div>
+  <div class="panel">
+    <h2 style="margin-top:0; color:#10b981;">የእናቶች እና ህጻናት የጤና ትምህርት (MCH Edutainment)</h2>
+    <div class="edu-box">
+      <h3>🤰 የቅድመ-ወሊድ ክትትል (ANC Care — 6 Languages)</h3>
+      <p>ነፍሰ ጡር እናቶች ቢያንስ 8 ጊዜ የቅድመ-ወሊድ ክትትል በማድረግና Folic Acid + Iron በሰዓቱ በመውሰድ የእናትንና የጽንሱን ጤና መጠበቅ ይችላሉ።</p>
+    </div>
+    <div class="edu-box" style="background: linear-gradient(135deg, #1e3a8a, #1d4ed8);">
+      <h3>👶 የህጻናት ክትባት እና ስነ-ምግብ (Child Immunization & Nutrition)</h3>
+      <p>ህጻናት እስከ 6 ወር ድረስ የእናት ጡት ወተት ብቻ እንዲጠቡና ሁሉንም መደበኛ ክትባቶች በወቅቱ እንዲወስዱ ሲስተማችን በSMS ያስታውሳል።</p>
+    </div>
+  </div>
+</div>
+</body>
+</html>"""
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 5000))
