@@ -18,7 +18,7 @@ try:
 except ImportError:
     HAS_EDGE_TTS = False
 
-app = Flask(name)
+app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "biniyam-unified-enterprise-saas-v4-8-secret")
 
 # ==============================================================================
@@ -1290,7 +1290,8 @@ PRINT_CLINICAL_HTML = """<!DOCTYPE html>
 </div>
 </body>
 </html>"""
-
 if__ name__ == "__main__":
     port = int(os.environ.get("PORT", 5000))
     app.run(host="0.0.0.0", port=port)
+
+
