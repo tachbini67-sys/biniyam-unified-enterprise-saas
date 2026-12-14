@@ -224,8 +224,8 @@ def log_audit(tenant_id, actor, action, details):
 
 log_audit("HOSP-001", "SYSTEM_AI", "BOOT_v4.8", "Initialized 6-Lang Voice, Bank/Chapa/Telebirr Gateway, Print/PDF & 9-Step GAAP")
 log_audit("COMM-001", "SYSTEM_AI", "BOOT_v4.8", "Initialized BiniCommerce Online Bank Gateway & 9-Step GAAP Financial Statements")
-                "status": "DISPENSED"}
-        ],
+                
+       
         "payments": [
             {
                 "tx_ref": "TX-CHAPA-9001",
