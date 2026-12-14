@@ -18,7 +18,7 @@ try:
 except ImportError:
     HAS_EDGE_TTS = False
 
-app = Flask(__name__)
+app = Flask(name)
 app.secret_key = os.environ.get("SECRET_KEY", "biniyam-unified-enterprise-saas-v4-8-secret")
 
 # ==============================================================================
@@ -109,9 +109,7 @@ DB = {
                 "ai_guardrail": "SAFE: Approved for Pregnancy (Category A). SMS Reminder Scheduled.",
                 "safe": True,
                 "price": 320.0,
-                "date": "2026-12-14",
-                "status": "DISPENSED"
-[12/14/2026 3:21 PM] bini tach: }
+                "date": "2026-12-14",}
         ],
         "payments": [
             {
@@ -226,7 +224,116 @@ def log_audit(tenant_id, actor, action, details):
 
 log_audit("HOSP-001", "SYSTEM_AI", "BOOT_v4.8", "Initialized 6-Lang Voice, Bank/Chapa/Telebirr Gateway, Print/PDF & 9-Step GAAP")
 log_audit("COMM-001", "SYSTEM_AI", "BOOT_v4.8", "Initialized BiniCommerce Online Bank Gateway & 9-Step GAAP Financial Statements")
-[12/14/2026 3:21 PM] bini tach: # ==============================================================================
+                "status": "DISPENSED"}
+        ],
+        "payments": [
+            {
+                "tx_ref": "TX-CHAPA-9001",
+                "gateway": "Chapa (CBE Birr / Telebirr / Awash)",
+                "payer": "አበበ ከበደ",
+                "purpose": "OPD + Lab Payment",
+                "amount": 1380.0,
+                "status": "PAID",
+                "crv_ref": "CRV-2026-0001",
+                "date": "2026-12-14"
+            }
+        ],
+        "source_docs": [
+            {
+                "doc_no": "CRV-2026-0001",
+                "type": "CRV (Cash Receipt Voucher)",
+                "party": "አበበ ከበደ (OPD + Clinical Chemistry)",
+                "subtotal": 1200.0,
+                "vat": 180.0,
+                "wht": 0.0,
+                "total": 1380.0,
+                "ifmis_module": "Accounts Receivable & Cash Management",
+                "date": "2026-12-14"
+            },
+            {
+                "doc_no": "PV-2026-0001",
+                "type": "PV (Payment Voucher)",
+                "party": "BiniCommerce Medical Supply Bridge",
+                "subtotal": 15000.0,
+                "vat": 2250.0,
+                "wht": 300.0,
+                "total": 16950.0,
+                "ifmis_module": "Accounts Payable & Procurement",
+                "date": "2026-12-14"
+            }
+        ],
+        "journal": [
+            {
+                "step": "Step 2: General Journal",
+                "doc_ref": "CRV-2026-0001",
+                "debit_acct": "1010 - Cash & Bank (CBE)",
+                "credit_acct": "4010 - Medical & Lab Revenue / 2120 VAT",
+                "amount": 1380.0,
+                "date": "2026-12-14"
+            },
+            {
+                "step": "Step 2: General Journal",
+                "doc_ref": "PV-2026-0001",
+                "debit_acct": "5010 - Medical Supplies Expense",
+                "credit_acct": "1010 - Cash & Bank / 2130 WHT Payable",
+                "amount": 16950.0,
+                "date": "2026-12-14"
+            }
+        ],
+        "audit_logs": []
+    },
+    "COMM-001": {
+        "queue": [],
+        "lab_radiology": [],
+        "pharmacy_rx": [],
+        "payments": [
+            {
+                "tx_ref": "TX-SANTIM-4001",
+                "gateway": "SantimPay (All Banks + QR)",
+                "payer": "Dire Dawa Retail Client",
+                "purpose": "POS Terminal Order",
+                "amount": 41810.0,
+                "status": "PAID",
+                "crv_ref": "CRV-2026-1001",
+                "date": "2026-12-14"
+            }
+        ],
+        "source_docs": [
+            {
+                "doc_no": "CRV-2026-1001",
+                "type": "CRV (Cash Receipt Voucher)",
+                "party": "Dire Dawa Retail Client",
+                "subtotal": 37000.0,
+                "vat": 5550.0,
+                "wht": 740.0,
+                "total": 41810.0,
+                "ifmis_module": "Order-to-Cash & General Ledger",
+                "date": "2026-12-14"
+            }
+        ],
+        "journal": [
+            {
+                "step": "Step 2: General Journal",
+                "doc_ref": "CRV-2026-1001",
+                "debit_acct": "1010 - Cash & Bank (CBE)",
+                "credit_acct": "4000 - E-Commerce Sales Revenue",
+                "amount": 41810.0,
+                "date": "2026-12-14"
+            }
+        ],
+        "audit_logs": []
+    }
+}
+
+def log_audit(tenant_id, actor, action, details):
+    ts = datetime.datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S UTC")
+    raw = f"{tenant_id}|{actor}|{action}|{details}|{ts}"
+    sig = hashlib.sha256(raw.encode("utf-8")).hexdigest()[:24].upper()
+    DB[tenant_id]["audit_logs"].insert(0, {
+        "timestamp": ts,
+        "actor": actor,
+        "action": action,
+        "details": details,# ==============================================================================
 # UNBREAKABLE 6-LANGUAGE SERVER NEURAL VOICE ENGINE (AM, OM, SO, TI, AA, EN)
 # ==============================================================================
 VOICE_MAP = {
@@ -285,7 +392,69 @@ def generate_chime_wav_bytes():
         wf.setsampwidth(2)
         wf.setframerate(sample_rate)
         notes = [(523.25, 0.16), (659.25, 0.16), (783.99, 0.28)]
-[12/14/2026 3:23 PM] bini tach: # ==============================================================================
+        "sha256": sig
+    })
+
+log_audit("HOSP-001", "SYSTEM_AI", "BOOT_v4.8", "Initialized 6-Lang Voice, Bank/Chapa/Telebirr Gateway, Print/PDF & 9-Step GAAP")
+log_audit("COMM-001", "SYSTEM_AI", "BOOT_v4.8", "Initialized BiniCommerce Online Bank Gateway & 9-Step GAAP Financial Statements")# ==============================================================================
+# UNBREAKABLE 6-LANGUAGE SERVER NEURAL VOICE ENGINE (AM, OM, SO, TI, AA, EN)
+# ==============================================================================
+VOICE_MAP = {
+    "AM": "am-ET-MekdesNeural",
+    "SO": "so-SO-UbaxNeural",
+    "TI": "am-ET-MekdesNeural",
+    "OM": "sw-KE-ZuriNeural",
+    "AA": "so-SO-UbaxNeural",
+    "EN": "en-US-JennyNeural"
+}
+
+GOOGLE_TTS_LANG_MAP = {
+    "AM": "am",
+    "SO": "so",
+    "TI": "am",
+    "OM": "sw",
+    "AA": "so",
+    "EN": "en"
+}
+
+def normalize_phonetic_text(lang, text):
+    if lang == "OM":
+        return (text.replace("aa", "a").replace("ee", "e").replace("ii", "i")
+                    .replace("oo", "o").replace("uu", "u").replace("c", "ch").replace("x", "t"))
+    elif lang == "AA":
+        return (text.replace("aa", "a").replace("ee", "e").replace("ii", "i")
+                    .replace("oo", "o").replace("uu", "u").replace("c", "h").replace("q", "k"))
+    return text
+
+async def generate_edge_tts_bytes(text, voice, rate="+0%"):
+    communicate = edge_tts.Communicate(text, voice, rate=rate)
+    buf = BytesIO()
+    async for chunk in communicate.stream():
+        if chunk["type"] == "audio":
+            buf.write(chunk["data"])
+    return buf.getvalue()
+
+def fetch_google_translate_tts(text, tl):
+    try:
+        encoded = urllib.parse.quote(text[:200])
+        url = f"https://googleapis.com{tl}&q={encoded}"
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=6) as resp:
+            data = resp.read()
+            if data and len(data) > 200:
+                return data
+    except Exception:
+        pass
+    return None
+
+def generate_chime_wav_bytes():
+    sample_rate = 22050
+    buf = BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sample_rate)
+        notes = [(523.25, 0.16), (659.25, 0.16), (783.99, 0.28)]# ==============================================================================
 # AUTHENTICATION, HOSPITAL & BINICOMMERCE CORE ROUTES (PART 2 OF 2)
 # ==============================================================================
 LOGIN_HTML = """<!DOCTYPE html>
@@ -368,8 +537,7 @@ def dashboard():
 
 @app.route("/api/register_patient", methods=["POST"])
 def register_patient():
-    tenant_id = request.form.get("tenant_id", "HOSP-001")
-[12/14/2026 3:23 PM] bini tach: patient = request.form.get("patient", "ታካሚ").strip()
+    tenant_id = request.form.get("tenant_id", "HOSP-001")patient = request.form.get("patient", "ታካሚ").strip()
     age = int(request.form.get("age", 30) or 30)
     pregnant = request.form.get("pregnant", "No")
     symptoms = request.form.get("symptoms", "General Consultation").strip()
@@ -466,8 +634,104 @@ def add_diagnostic():
 
     DB[tenant_id]["source_docs"].insert(0, {
         "doc_no": doc_no,
+        "type": "CRV (Cash Receipt Voucher)",patient = request.form.get("patient", "ታካሚ").strip()
+    age = int(request.form.get("age", 30) or 30)
+    pregnant = request.form.get("pregnant", "No")
+    symptoms = request.form.get("symptoms", "General Consultation").strip()
+    lang = request.form.get("lang", "AM").upper()
+    fee = float(request.form.get("fee", 350) or 350)
+
+    sym_lower = symptoms.lower()
+    if any(k in sym_lower for k in ["chest", "bleeding", "unconscious", "stroke", "ደም", "ልብ", "አደጋ"]):
+        urgency = "EMERGENCY"
+        dept = "Emergency & Trauma ICU"
+    elif pregnant == "Yes" or any(k in sym_lower for k in ["anc", "pregnant", "child", "እርግዝና", "ህጻን"]):
+        urgency = "HIGH"
+        dept = "Maternal & Child Health (MCH)"
+    else:
+        urgency = "STANDARD"
+        dept = "Internal Medicine OPD-1"
+
+    q_num = f"Q-{101 + len(DB[tenant_id]['queue'])}"
+    now_str = datetime.datetime.utcnow().strftime("%H:%M")
+    DB[tenant_id]["queue"].append({
+        "q_num": q_num,
+        "patient": patient,
+        "age": age,
+        "pregnant": pregnant,
+        "symptoms": symptoms,
+        "urgency": urgency,
+        "department": dept,
+        "lang": lang,
+        "status": "WAITING",
+        "time": now_str
+    })
+
+    vat_rate = TENANTS[tenant_id]["vat_rate"]
+    vat_amt = round(fee * vat_rate, 2)
+    tot_amt = round(fee + vat_amt, 2)
+    doc_no = f"CRV-2026-{len(DB[tenant_id]['source_docs']) + 1:04d}"
+    today = datetime.datetime.utcnow().strftime("%Y-%m-%d")
+
+    DB[tenant_id]["source_docs"].insert(0, {
+        "doc_no": doc_no,
         "type": "CRV (Cash Receipt Voucher)",
-[12/14/2026 3:23 PM] bini tach: "party": f"{patient} ({category})",
+        "party": f"{patient} ({dept})",
+        "subtotal": fee,
+        "vat": vat_amt,
+        "wht": 0.0,
+        "total": tot_amt,
+        "ifmis_module": "Accounts Receivable & Cash Management",
+        "date": today
+    })
+    DB[tenant_id]["journal"].insert(0, {
+        "step": "Step 2: General Journal",
+        "doc_ref": doc_no,
+        "debit_acct": "1010 - Cash & Bank (CBE)",
+        "credit_acct": f"4010 - {dept} Revenue / 2120 VAT",
+        "amount": tot_amt,
+        "date": today
+    })
+    log_audit(tenant_id, "AI_TRIAGE_FINANCE", "PATIENT_CRV_CREATED", f"{q_num} {patient} -> {dept} | {doc_no} ({tot_amt} ETB)")
+    return redirect(url_for("dashboard", tenant=tenant_id, speak_q=q_num, speak_p=patient, speak_d=dept, speak_l=lang))
+
+@app.route("/api/add_diagnostic", methods=["POST"])
+def add_diagnostic():
+    tenant_id = request.form.get("tenant_id", "HOSP-001")
+    patient = request.form.get("patient", "ታካሚ").strip()
+    category = request.form.get("category", "Clinical Chemistry (LFT & RFT)")
+    test = request.form.get("test", "").strip()
+    fee = float(request.form.get("fee", 950) or 950)
+    today = datetime.datetime.utcnow().strftime("%Y-%m-%d")
+
+    t_low = test.lower()
+    if any(k in t_low for k in ["critical", "high", "5.9", "6.", "troponin", "positive", "ከፍተኛ", "አስጊ"]):
+        severity = "CRITICAL"
+        ai_alert = "CRITICAL AI GUARDRAIL: Abnormal/Critical biomarker detected! Immediate Specialist & CDSS intervention required."
+    else:
+        severity = "NORMAL"
+        ai_alert = "NORMAL AI EVALUATION: Parameters within standard reference range."
+
+    diag_id = f"DIAG-{len(DB[tenant_id]['lab_radiology']) + 501}"
+    DB[tenant_id]["lab_radiology"].insert(0, {
+        "id": diag_id,
+        "patient": patient,
+        "category": category,
+        "test": test,
+        "ai_alert": ai_alert,
+        "severity": severity,
+        "fee": fee,
+        "date": today,
+        "status": "COMPLETED"
+    })
+
+    vat_amt = round(fee * TENANTS[tenant_id]["vat_rate"], 2)
+    tot_amt = round(fee + vat_amt, 2)
+    doc_no = f"CRV-2026-{len(DB[tenant_id]['source_docs']) + 1:04d}"
+
+    DB[tenant_id]["source_docs"].insert(0, {
+        "doc_no": doc_no,
+        "type": "CRV (Cash Receipt Voucher)","party": f"{patient} ({category})",
         "subtotal": fee,
         "vat": vat_amt,
         "wht": 0.0,
@@ -516,8 +780,7 @@ def prescribe():
             "wht": 0.0,
             "total": tot_amt,
             "ifmis_module": "Pharmacy Inventory & Cash Management",
-            "date": today
-[12/14/2026 3:42 PM] bini tach: })
+            "date": today})
         DB[tenant_id]["journal"].insert(0, {
             "step": "Step 2: General Journal",
             "doc_ref": doc_no,
@@ -620,8 +883,7 @@ def create_tenant():
     return redirect(url_for("dashboard", tenant=tid))
 
 @app.route("/api/backup/<tenant_id>")
-def backup_tenant(tenant_id):
-[12/14/2026 3:42 PM] bini tach: if tenant_id not in DB:
+def backup_tenant(tenant_id):if tenant_id not in DB:
         return jsonify({"error": "Tenant not found"}), 404
     payload = {
         "backup_timestamp": datetime.datetime.utcnow().isoformat() + "Z",
@@ -678,8 +940,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   .form-group label { display: block; font-size: 12px; color: #cbd5e1; margin-bottom: 4px; }
   .form-group input, .form-group select { width: 100%; box-sizing: border-box; }
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
-  th, td { text-align: left; padding: 10px; border-bottom: 1px solid #334155; }
-[12/14/2026 3:42 PM] bini tach: th { color: #38bdf8; background: #0f172a; }
+  th, td { text-align: left; padding: 10px; border-bottom: 1px solid #334155; }th { color: #38bdf8; background: #0f172a; }
   .badge { padding: 3px 8px; border-radius: 4px; font-size: 11px; font-weight: bold; }
   .b-crit { background: #ef4444; color: #fff; }
   .b-high { background: #f59e0b; color: #000; }
@@ -718,8 +979,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
 <div class="tabs">
   <button class="tab-btn active" onclick="openTab(event, 'tab1')">1. ጤና & ንግድ ኦፕሬሽን (6-Lang Voice)</button>
-  <button class="tab-btn" onclick="openTab(event, 'tab2')">2. ላብራቶሪ፣ MRI/CT & Zero-Error ፋርማሲ</button>
-[12/14/2026 3:44 PM] bini tach: <button class="tab-btn" onclick="openTab(event, 'tab3')">3. 🏦 ኦንላይን ባንክ ክፍያ (Chapa/Telebirr/CBE)</button>
+  <button class="tab-btn" onclick="openTab(event, 'tab2')">2. ላብራቶሪ፣ MRI/CT & Zero-Error ፋርማሲ</button><button class="tab-btn" onclick="openTab(event, 'tab3')">3. 🏦 ኦንላይን ባንክ ክፍያ (Chapa/Telebirr/CBE)</button>
   <button class="tab-btn" onclick="openTab(event, 'tab4')">4. Private IFMIS (CRV/PV) & Print/PDF</button>
   <button class="tab-btn" onclick="openTab(event, 'tab5')">5. Multi-Tenant & SHA-256 ኦዲት</button>
 </div>
@@ -785,53 +1045,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
             <option>Clinical Chemistry: Electrolytes (Na+, K+, Cl-, Ca2+)</option>
             <option>Radiology: 1.5T MRI Scan (Brain / Spine / Abdomen)</option>
             <option>Radiology: 64-Slice CT Scan</option>
-            <option>Radiology: 3D/4D Obstetric & Abdominal Ultrasound</option>
-[12/14/2026 3:44 PM] bini tach: </select>
-        </div>
-        <div class="form-group"><label>የምርመራ ውጤት</label><input type="text" name="test" placeholder="Creatinine: 1.1 mg/dL ወይም Critical K+: 6.1" required></div>
-        <div class="form-group"><label>ክፍያ (ETB)</label><input type="number" name="fee" value="950" required></div>
-        <button type="submit" class="btn btn-blue" style="width:100%; padding:10px;">ውጤት መዝግብ & CRV ፍጠር</button>
-      </form>
-    </div>
-
-    <div class="card">
-      <h3>Zero-Error ስማርት ፋርማሲ (E-Rx + Pregnancy AI Guardrail)</h3>
-      <form method="POST" action="/api/prescribe">
-        <input type="hidden" name="tenant_id" value="{{ tenant_id }}">
-        <div class="form-group"><label>የታካሚ ስም</label><input type="text" name="patient" value="Caaltuu Taddasaa" required></div>
-        <div class="form-group"><label>ነፍሰ ጡር ናት?</label><select name="pregnant"><option value="Yes">Yes</option><option value="No">No</option></select></div>
-        <div class="form-group"><label>የታዘዘ መድኃኒት</label><input type="text" name="drug" placeholder="Amoxicillin 500mg ወይም Warfarin 5mg" required></div>
-        <div class="form-group"><label>አወሳሰድ</label><input type="text" name="dose" value="1 Cap every 8 hours for 7 days" required></div>
-        <div class="form-group"><label>ዋጋ (ETB)</label><input type="number" name="price" value="420" required></div>
-        <button type="submit" class="btn btn-green" style="width:100%; padding:10px;">በAI አረጋግጥና E-Prescription ላክ</button>
-      </form>
-    </div>
-  </div>
-
-  <div class="card">
-    <h3>የላብራቶሪ፣ ራዲዮሎጂ እና የፋርማሲ AI መዝገብ (🖨️ Print / PDF)</h3>
-    <table>
-      <thead><tr><th>ID</th><th>ታካሚ</th><th>ክፍል / መድኃኒት</th><th>ዝርዝር</th><th>AI Safety Guardrail</th><th>ሪፖርት</th></tr></thead>
-      <tbody>
-        {% for d in data.lab_radiology %}
-        <tr>
-          <td><strong>{{ d.id }}</strong></td><td>{{ d.patient }}</td><td>{{ d.category }}</td><td>{{ d.test }}</td>
-          <td><span class="badge {% if d.severity=='CRITICAL' %}b-crit{% else %}b-norm{% endif %}">{{ d.ai_alert }}</span></td>
-          <td><a href="/print/diagnostic/{{ tenant_id }}/{{ d.id }}" target="_blank" class="btn btn-print">🖨️ Print / PDF</a></td>
-        </tr>
-        {% endfor %}
-        {% for r in data.pharmacy_rx %}
-        <tr>
-          <td><strong>{{ r.rx_id }}</strong></td><td>{{ r.patient }}</td><td>Pharmacy: {{ r.drug }}</td><td>{{ r.dose }}</td>
-          <td><span class="badge {% if r.safe %}b-norm{% else %}b-crit{% endif %}">{{ r.ai_guardrail }}</span></td>
-          <td><a href="/print/diagnostic/{{ tenant_id }}/{{ r.rx_id }}" target="_blank" class="btn btn-print">🖨️ Print / PDF</a></td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-</div>
-[12/14/2026 3:47 PM] bini tach: <div id="tab3" class="tab-content">
+            <option>Radiology: 3D/4D Obstetric & Abdominal Ultrasound</option><div id="tab3" class="tab-content">
   <div class="grid-2">
     <div class="card">
       <h3>🏦 ኦንላይን ባንክ & ሞባይል ዋሌት ክፍያ መጠየቂያ (Chapa, Telebirr, SantimPay, ArifPay, CBE)</h3>
@@ -906,8 +1120,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
             <option>8. Tax Compliance (ERCA VAT 15% & WHT 2%)</option>
           </select>
         </div>
-        <div class="form-group"><label>ከፋይ / ተቀባይ ድርጅት ወይም ግለሰብ</label><input type="text" name="party" placeholder="BiniCommerce Supply / Patient" required></div>
-[12/14/2026 3:47 PM] bini tach: <div class="form-group"><label>መጠን ከታክስ በፊት (Subtotal ETB)</label><input type="number" name="amount" value="12000" required></div>
+        <div class="form-group"><label>ከፋይ / ተቀባይ ድርጅት ወይም ግለሰብ</label><input type="text" name="party" placeholder="BiniCommerce Supply / Patient" required></div><div class="form-group"><label>መጠን ከታክስ በፊት (Subtotal ETB)</label><input type="number" name="amount" value="12000" required></div>
         <button type="submit" class="btn btn-green" style="width:100%; padding:10px;">ሶርስ ዶክመንት አመንጭ & Double-Entry መዝግብ</button>
       </form>
     </div>
@@ -983,8 +1196,7 @@ function buildPhrase(lang, qNum, patient, dept) {
   if (lang === 'TI') return ተራ ቑጽሪ ${qNum}፣ ${patient}፣ በጃኹም ናብ ክፍሊ ${dept} እተዉ።;
   if (lang === 'AA') return Ixxima ${qNum}, ${patient}, ku magaca ${dept} cula.;
   return Patient number ${qNum}, ${patient}, please proceed to ${dept}.;
-}
-[12/14/2026 3:47 PM] bini tach: function speakQueue(lang, qNum, patient, dept) {
+}function speakQueue(lang, qNum, patient, dept) {
   const phrase = buildPhrase(lang, qNum, patient, dept);
   const statusEl = document.getElementById('voiceStatus');
   statusEl.textContent = 🔊 Speaking (${lang} Server Audio): ${phrase};
@@ -1031,9 +1243,7 @@ PRINT_VOUCHER_HTML = """<!DOCTYPE html>
   td { padding: 10px; border-bottom: 1px solid #cbd5e1; }
   @media print { .no-print { display: none; } body { background: #fff; padding: 0; } }
 </style>
-</head>
-<body>
-[12/14/2026 3:48 PM] bini tach: <div class="no-print" style="text-align:center;margin-bottom:16px;"><button onclick="window.print()" style="padding:10px 20px;background:#1e3a8a;color:#fff;border:none;border-radius:6px;font-weight:bold;cursor:pointer;">🖨️ Print / Save as PDF</button></div>
+</head><div class="no-print" style="text-align:center;margin-bottom:16px;"><button onclick="window.print()" style="padding:10px 20px;background:#1e3a8a;color:#fff;border:none;border-radius:6px;font-weight:bold;cursor:pointer;">🖨️ Print / Save as PDF</button></div>
 <div class="sheet">
 <h2>{{ tenant.name }} — {{ doc.type }}</h2>
 <p><strong>Doc No:</strong> {{ doc.doc_no }} | <strong>Date:</strong> {{ doc.date }}</p>
@@ -1081,6 +1291,6 @@ PRINT_CLINICAL_HTML = """<!DOCTYPE html>
 </body>
 </html>"""
 
-if __name__ == "__main__":
+if__ name__ == "__main__":
     port = int(os.environ.get("PORT", 5000))
     app.run(host="0.0.0.0", port=port)
