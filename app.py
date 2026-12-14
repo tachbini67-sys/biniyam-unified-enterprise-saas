@@ -19,22 +19,37 @@ AUDIO_DIR = "static_audio"
 os.makedirs(AUDIO_DIR, exist_ok=True)
 
 VOICE_PROFILES = {
-    "Amharic": "am-ET-MekdesNeural",
-    "Tigrinya": "am-ET-MekdesNeural",
-    "Af-Somali": "so-SO-UbaxNeural",
-    "Afaan Oromo": "sw-KE-ZuriNeural",
-    "Afar": "sw-KE-ZuriNeural",
-    "English": "en-US-JennyNeural"
+    "Amharic": ("am-ET-MekdesNeural", "-6%"),
+    "Tigrinya": ("am-ET-MekdesNeural", "-10%"),
+    "Af-Somali": ("so-SO-UbaxNeural", "-6%"),
+    "Afaan Oromo": ("sw-KE-ZuriNeural", "-12%"),
+    "Afar": ("sw-KE-ZuriNeural", "-12%"),
+    "English": ("en-US-JennyNeural", "-4%")
 }
 
-def generate_instant_audio(q_no, text, lang):
+def build_crystal_clear_speech(q_no, patient, dept, lang):
+    clean_q = q_no.replace("-", " ")
+    if lang == "Amharic":
+        return f"ቁጥር {clean_q}፣ {patient}፣ እባክዎ ወደ {dept} ክፍል ይግቡ።"
+    elif lang == "Tigrinya":
+        return f"ቁጽሪ {clean_q}፣ {patient}፣ በጃኹም ናብ ክፍሊ {dept} እተዉ።"
+    elif lang == "Af-Somali":
+        return f"Lambarka {clean_q}, {patient}, fadlan u gudub qolka {dept}."
+    elif lang == "Afaan Oromo":
+        return f"Lakkoofsa {clean_q}, {patient}, maaloo gara kutaa {dept}, seenaa."
+    elif lang == "Afar":
+        return f"Ixxima {clean_q}, {patient}, ku maganak {dept}, buxah cula."
+    else:
+        return f"Queue number {clean_q}, {patient}, please proceed to {dept}."
+
+def generate_instant_audio(q_no, speech_text, lang):
     if not HAS_EDGE_TTS:
         return None
     file_path = os.path.join(AUDIO_DIR, f"{q_no}.mp3")
-    voice = VOICE_PROFILES.get(lang, "en-US-JennyNeural")
+    voice, rate = VOICE_PROFILES.get(lang, ("en-US-JennyNeural", "-5%"))
     try:
         async def _save():
-            communicate = edge_tts.Communicate(text, voice, rate="-5%")
+            communicate = edge_tts.Communicate(speech_text, voice, rate=rate)
             await communicate.save(file_path)
         asyncio.run(_save())
         return file_path
@@ -52,7 +67,7 @@ def init_db():
     c.execute("""CREATE TABLE IF NOT EXISTS queue (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         q_no TEXT, patient TEXT, lang TEXT, dept TEXT, doctor TEXT,
-        triage TEXT, voice_text TEXT, phonetic_fallback TEXT, status TEXT
+        triage TEXT, voice_text TEXT, speech_tuned TEXT, status TEXT
     )""")
     c.execute("""CREATE TABLE IF NOT EXISTS mch (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -102,16 +117,18 @@ def init_db():
     )""")
 
     if c.execute("SELECT COUNT(*) FROM queue").fetchone()[0] == 0:
-        q1_text = "ቁጥር ኪው አንድ መቶ አንድ፣ አበበ ከበደ፣ እባክዎ ወደ ጠቅላላ ህክምና ክፍል ይግቡ።"
-        q2_text = "Lakkoofsa Q-102 Caaltuu Tulluu maaloo gara kutaa yaala dubartootaa seenaa."
-        c.execute("INSERT INTO queue (q_no, patient, lang, dept, doctor, triage, voice_text, phonetic_fallback, status) VALUES (?,?,?,?,?,?,?,?,?)",
+        q1_disp = "ቁጥር Q-101 አበበ ከበደ እባክዎ ወደ ጠቅላላ ህክምና ክፍል ይግቡ።"
+        q1_tune = build_crystal_clear_speech("Q-101", "አበበ ከበደ", "ጠቅላላ ህክምና", "Amharic")
+        q2_disp = "Lakkoofsa Q-102 Caaltuu Tulluu maaloo gara kutaa OB/GYN seenaa."
+        q2_tune = build_crystal_clear_speech("Q-102", "Caaltuu Tulluu", "OB GYN", "Afaan Oromo")
+        c.execute("INSERT INTO queue (q_no, patient, lang, dept, doctor, triage, voice_text, speech_tuned, status) VALUES (?,?,?,?,?,?,?,?,?)",
                   ("Q-101", "አበበ ከበደ (Abebe Kebede)", "Amharic", "General OPD", "Dr. Mekonnen", "HIGH",
-                   q1_text, "Queue Q-101, Abebe Kebede, please proceed to General OPD room.", "Calling Now"))
-        c.execute("INSERT INTO queue (q_no, patient, lang, dept, doctor, triage, voice_text, phonetic_fallback, status) VALUES (?,?,?,?,?,?,?,?,?)",
+                   q1_disp, q1_tune, "Calling Now"))
+        c.execute("INSERT INTO queue (q_no, patient, lang, dept, doctor, triage, voice_text, speech_tuned, status) VALUES (?,?,?,?,?,?,?,?,?)",
                   ("Q-102", "Caaltuu Tulluu", "Afaan Oromo", "OB/GYN", "Dr. Sara", "EMERGENCY",
-                   q2_text, "Lakkoofsa Q-102, Caaltuu Tulluu, maaloo gara kutaa OB GYN seenaa.", "Waiting"))
-        generate_instant_audio("Q-101", q1_text, "Amharic")
-        generate_instant_audio("Q-102", q2_text, "Afaan Oromo")
+                   q2_disp, q2_tune, "Waiting"))
+        generate_instant_audio("Q-101", q1_tune, "Amharic")
+        generate_instant_audio("Q-102", q2_tune, "Afaan Oromo")
 
     if c.execute("SELECT COUNT(*) FROM mch").fetchone()[0] == 0:
         c.execute("INSERT INTO mch (mch_id, mother_child, lang, service_type, schedule_detail, next_date, portal_alert) VALUES (?,?,?,?,?,?,?)",
@@ -148,8 +165,8 @@ def init_db():
 
     if c.execute("SELECT COUNT(*) FROM backups").fetchone()[0] == 0:
         c.execute("INSERT INTO backups (snap_id, type, dr_status, integrity, timestamp) VALUES (?,?,?,?,?)",
-                  ("SNAP-20261214-2140", "Automated SQLite Cloud Backup & Point-in-Time Recovery",
-                   "Real-Time Disaster Recovery (DR) Engine Active", "SHA-256 Verified (100% Healthy)", "2026-12-14 21:40:00 UTC"))
+                  ("SNAP-20261214-2300", "Automated SQLite Cloud Backup & Point-in-Time Recovery",
+                   "Real-Time Disaster Recovery (DR) Engine Active", "SHA-256 Verified (100% Healthy)", "2026-12-14 23:00:00 UTC"))
 
     if c.execute("SELECT COUNT(*) FROM ifmis").fetchone()[0] == 0:
         c.execute("INSERT INTO ifmis (doc_no, type, ifmis_mod, party, subtotal, vat, wht, total, ledger_entry, gaap_step, date) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
@@ -189,8 +206,8 @@ def init_db():
         ts = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S UTC")
         sig = hashlib.sha256(f"HOSP-001|SYSTEM_BOOT|{ts}".encode()).hexdigest()[:24].upper()
         c.execute("INSERT INTO audit_logs (timestamp, tenant, actor, action, details, sha256) VALUES (?,?,?,?,?,?)",
-                  (ts, "HOSP-001", "UNIFIED_CORE_HUB", "BOOT_v4.7_NEURAL",
-                   "Instant Native 6-Lang Neural Audio + SQLite DB + 2FA Admin + 7 Modules Active", sig))
+                  (ts, "HOSP-001", "UNIFIED_CORE_HUB", "BOOT_v4.8_CRYSTAL_VOICE",
+                   "Crystal-Clear 6-Lang Phonetic Neural Audio + SQLite DB + 2FA Admin + 7 Modules Active", sig))
 
     conn.commit()
     conn.close()
@@ -212,7 +229,7 @@ HTML_APP = """<!DOCTYPE html>
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>BiniAI Global Health & BiniCommerce Unified Cloud SaaS v4.7</title>
+<title>BiniAI Global Health & BiniCommerce Unified Cloud SaaS v4.8</title>
 <style>
 body { font-family: 'Segoe UI', Tahoma, sans-serif; background: #061121; color: #e2e8f0; margin: 0; }
 header { background: linear-gradient(90deg, #09243f, #115293); padding: 18px 28px; display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #38bdf8; flex-wrap: wrap; gap: 10px; }
@@ -247,14 +264,13 @@ button.voice-btn, a.voice-btn { background: #38bdf8; color: #08182e; border: non
 </style>
 </head>
 <body>
-<audio id="neuralPlayer" preload="auto"></audio>
 <header class="no-print">
 <div>
-<h1>BINIAI GLOBAL HEALTH & BINICOMMERCE UNIFIED CLOUD SAAS v4.7</h1>
-<small>Native 6-Language Neural Voice • Healthcare OS, AI Doctor, Multi-Specialist & BiniCommerce • SHA-256 & 2FA Secured</small>
+<h1>BINIAI GLOBAL HEALTH & BINICOMMERCE UNIFIED CLOUD SAAS v4.8</h1>
+<small>Crystal-Clear 6-Language Neural Voice • Healthcare OS, AI Doctor, Multi-Specialist & BiniCommerce • SHA-256 & 2FA Secured</small>
 </div>
 <div style="display:flex; gap:10px; align-items:center;">
-<span class="badge">INSTANT NATIVE VOICE • SQLITE</span>
+<span class="badge">CRYSTAL 6-LANG VOICE • SQLITE</span>
 {% if is_admin %}
 <a href="/logout" class="voice-btn" style="background:#f87171; color:#fff;">Lock Admin (2FA)</a>
 {% endif %}
@@ -263,7 +279,7 @@ button.voice-btn, a.voice-btn { background: #38bdf8; color: #08182e; border: non
 
 <div class="container">
 <div class="hub-bar no-print">
-<span><strong>Native Neural Voices Active:</strong> Amharic (Mekdes) • Af-Somali (Ubax) • Afaan Oromo • Tigrinya • Afar • English (Jenny)</span>
+<span><strong>Crystal-Clear 6-Lang Neural Audio:</strong> Amharic • Afaan Oromo • Af-Somali • Tigrinya • Afar • English</span>
 <span><strong>Tenants:</strong> HOSP-001 + COMM-001 • Dire Dawa</span>
 </div>
 
@@ -283,7 +299,7 @@ button.voice-btn, a.voice-btn { background: #38bdf8; color: #08182e; border: non
 <small style="color:#38bdf8; font-weight:bold;">SMART TV WAITING ROOM REAL-TIME QUEUE DISPLAY SYNC</small>
 <h2 style="margin:6px 0;">{{ queue[0]['patient'] }} — {{ queue[0]['dept'] }} <span class="calling-pill">{{ queue[0]['status'] }}</span></h2>
 <span style="color:#34d399; font-size:15px;">{{ queue[0]['voice_text'] }}</span><br>
-<button type="button" class="voice-btn no-print" style="margin-top:8px;" onclick='playNativeVoice({{ queue[0]["q_no"] | tojson }}, {{ queue[0]["voice_text"] | tojson }}, {{ queue[0]["phonetic_fallback"] | tojson }})'>🔊 Announce Now (Instant Native Voice)</button>
+<button type="button" class="voice-btn no-print" style="margin-top:8px;" onclick='playCrystalVoice({{ queue[0]["q_no"] | tojson }}, {{ queue[0]["speech_tuned"] | tojson }})'>🔊 Announce Now (Crystal 6-Lang Voice)</button>
 </div>
 <div style="display:flex; gap:14px; align-items:center;">
 <div class="qr-box">
@@ -334,7 +350,7 @@ Scan Queue {{ queue[0]['q_no'] }}
 <td>{{ q['dept'] }}</td>
 <td>{{ q['triage'] }}</td>
 <td>{{ q['voice_text'] }}</td>
-<td><button type="button" class="voice-btn" onclick='playNativeVoice({{ q["q_no"] | tojson }}, {{ q["voice_text"] | tojson }}, {{ q["phonetic_fallback"] | tojson }})'>🔊 Speak</button></td>
+<td><button type="button" class="voice-btn" onclick='playCrystalVoice({{ q["q_no"] | tojson }}, {{ q["speech_tuned"] | tojson }})'>🔊 Speak</button></td>
 </tr>
 {% endfor %}
 </tbody>
@@ -594,7 +610,7 @@ Scan Queue {{ queue[0]['q_no'] }}
 <div class="card" style="border-color:#10b981;">
 <h3 style="color:#34d399;">BiniCommerce Medical & Enterprise E-Commerce + Online Bank Payment Gateway</h3>
 <form method="POST" action="/place_order" class="no-print" style="margin-top:12px;">
-<input type="text" name="customer" placeholder="Buyer / Clinic / Customer Name" required>
+<input type="text" name="customer" placeholder="Buyer / Clinic Name" required>
 <select name="sku">
 {% for prod in commerce_catalog %}
 <option value="{{ prod['sku'] }}">{{ prod['item'] }} — {{ prod['price'] }} ETB (Stock: {{ prod['stock'] }})</option>
@@ -648,7 +664,10 @@ Scan Queue {{ queue[0]['q_no'] }}
 </table>
 </div>
 </div>
+
 </div>
+
+<audio id="neuralPlayer" preload="auto"></audio>
 
 <script>
 function openMod(id, btn) {
@@ -682,17 +701,17 @@ function fallbackSpeech(text) {
     if ('speechSynthesis' in window) {
         window.speechSynthesis.cancel();
         const msg = new SpeechSynthesisUtterance(text);
-        msg.lang = 'en-US';
+        msg.rate = 0.92;
         window.speechSynthesis.speak(msg);
     }
 }
 
-function playNativeVoice(qNo, nativeText, fallbackText) {
+function playCrystalVoice(qNo, tunedText) {
     playHospitalChime();
     const player = document.getElementById('neuralPlayer');
     player.src = '/voice_audio/' + encodeURIComponent(qNo) + '?t=' + Date.now();
     setTimeout(() => {
-        player.play().catch(() => fallbackSpeech(fallbackText));
+        player.play().catch(() => fallbackSpeech(tunedText));
     }, 450);
 }
 </script>
@@ -726,7 +745,7 @@ th { background: #0f172a; color: #fff; }
 <small><strong>Official Digital E-Prescription & Clinical Guardrail Certificate</strong></small>
 </div>
 <div style="text-align:right;">
-<img src="https://api.qrserver.com/v1/create-qr-code/?size=80x80&data=VERIFY-RX-{{ rx['rx_id'] }}-{{ rx['patient'] }}" alt="Rx QR"><br>
+<img src="https://api.qrserver.com/v1/create-qr-code/?size=80x80&data=VERIFY-RX-{{ rx['rx_id'] }}" alt="Rx QR"><br>
 <small><strong>{{ rx['rx_id'] }}</strong></small>
 </div>
 </div>
@@ -786,10 +805,10 @@ def voice_audio(q_no):
     file_path = os.path.join(AUDIO_DIR, f"{safe_q}.mp3")
     if not os.path.exists(file_path):
         conn = get_db()
-        row = conn.execute("SELECT voice_text, lang FROM queue WHERE q_no = ?", (safe_q,)).fetchone()
+        row = conn.execute("SELECT speech_tuned, lang FROM queue WHERE q_no = ?", (safe_q,)).fetchone()
         conn.close()
         if row:
-            generate_instant_audio(safe_q, row["voice_text"], row["lang"])
+            generate_instant_audio(safe_q, row["speech_tuned"], row["lang"])
     if os.path.exists(file_path):
         return send_file(file_path, mimetype="audio/mpeg")
     return "Audio unavailable", 404
@@ -826,22 +845,22 @@ def add_queue():
     conn = get_db()
     cnt = conn.execute("SELECT COUNT(*) FROM queue").fetchone()[0]
     q_no = f"Q-{101 + cnt}"
-    voice_map = {
-        "Amharic": f"ቁጥር {q_no}፣ {patient}፣ እባክዎ ወደ {dept} ክፍል ይግቡ።",
+    disp_map = {
+        "Amharic": f"ቁጥር {q_no} {patient} እባክዎ ወደ {dept} ክፍል ይግቡ።",
         "Afaan Oromo": f"Lakkoofsa {q_no} {patient} maaloo gara kutaa {dept} seenaa.",
-        "Af-Somali": f"Lambarka {q_no}, {patient}, fadlan gal qolka {dept}.",
-        "Tigrinya": f"ቁጽሪ {q_no}፣ {patient}፣ በጃኹም ናብ ክፍሊ {dept} እተዉ።",
+        "Af-Somali": f"Lambarka {q_no} {patient} fadlan gal qolka {dept}.",
+        "Tigrinya": f"ቁጽሪ {q_no} {patient} በጃኹም ናብ ክፍሊ {dept} እተዉ።",
         "Afar": f"Ixxima {q_no} {patient} ku maganak {dept} buxah cula.",
         "English": f"Queue {q_no}, {patient}, please proceed to {dept}."
     }
-    v_text = voice_map.get(lang, voice_map["English"])
-    fallback_text = f"Queue {q_no}, {patient}, please proceed to {dept}."
+    v_disp = disp_map.get(lang, disp_map["English"])
+    v_tuned = build_crystal_clear_speech(q_no, patient, dept.replace("/", " "), lang)
     conn.execute("UPDATE queue SET status = 'Completed'")
-    conn.execute("INSERT INTO queue (q_no, patient, lang, dept, doctor, triage, voice_text, phonetic_fallback, status) VALUES (?,?,?,?,?,?,?,?,?)",
-                 (q_no, patient, lang, dept, "AI Specialist", triage, v_text, fallback_text, "Calling Now"))
+    conn.execute("INSERT INTO queue (q_no, patient, lang, dept, doctor, triage, voice_text, speech_tuned, status) VALUES (?,?,?,?,?,?,?,?,?)",
+                 (q_no, patient, lang, dept, "AI Specialist", triage, v_disp, v_tuned, "Calling Now"))
     conn.commit()
     conn.close()
-    generate_instant_audio(q_no, v_text, lang)
+    generate_instant_audio(q_no, v_tuned, lang)
     log_audit("HOSP-001", "NEURAL_VOICE_TV", "CALL_AUTOMATED", f"{q_no} {patient} ({lang}) -> {dept}")
     return redirect(url_for("index"))
 
