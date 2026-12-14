@@ -1,4 +1,4 @@
-[12/14/2026 3:21 PM] bini tach: import os
+ import os
 import json
 import uuid
 import wave
@@ -18,7 +18,7 @@ try:
 except ImportError:
     HAS_EDGE_TTS = False
 
-app = Flask(name)
+app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "biniyam-unified-enterprise-saas-v4-8-secret")
 
 # ==============================================================================
