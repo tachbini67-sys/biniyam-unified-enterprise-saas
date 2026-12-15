@@ -1,0 +1,92 @@
+{
+  "tenants": {
+    "HOSP-001": {
+      "name": "ድሬዳዋ ጠቅላላ የግል ሆስፒታል (Dire Dawa General Hospital)",
+      "country": "ET",
+      "accounting_standard": "IFRS / GAAP",
+      "plan": "Global Enterprise SaaS",
+      "status": "ACTIVE",
+      "expires_at": "2027-12-15",
+      "patients": [],
+      "ledger": [
+        {
+          "id": "JE-1001",
+          "date": "2026-12-15",
+          "account": "1010 - Cash & Bank",
+          "debit": 500000.0,
+          "credit": 0.0,
+          "desc": "Initial Capital Injection (GAAP/IFRS)"
+        },
+        {
+          "id": "JE-1002",
+          "date": "2026-12-15",
+          "account": "3010 - Owner Equity",
+          "debit": 0.0,
+          "credit": 500000.0,
+          "desc": "Initial Capital Injection (GAAP/IFRS)"
+        }
+      ],
+      "inventory": [
+        {
+          "sku": "MED-001",
+          "name": "Amoxicillin 500mg",
+          "qty": 120,
+          "reorder_level": 30,
+          "unit_cost": 45.0,
+          "sell_price": 75.0,
+          "expiry": "2027-08-15",
+          "vatable": false
+        },
+        {
+          "sku": "MED-002",
+          "name": "Paracetamol 500mg",
+          "qty": 18,
+          "reorder_level": 25,
+          "unit_cost": 15.0,
+          "sell_price": 30.0,
+          "expiry": "2027-03-10",
+          "vatable": false
+        },
+        {
+          "sku": "SUP-003",
+          "name": "Surgical Gloves (Box)",
+          "qty": 40,
+          "reorder_level": 15,
+          "unit_cost": 350.0,
+          "sell_price": 500.0,
+          "expiry": "2028-01-01",
+          "vatable": true
+        }
+      ],
+      "fixed_assets": [
+        {
+          "asset_id": "FA-01",
+          "name": "Ultrasound Diagnostic Machine",
+          "purchase_date": "2025-01-01",
+          "cost": 850000.0,
+          "salvage_value": 50000.0,
+          "useful_life_years": 5
+        },
+        {
+          "asset_id": "FA-02",
+          "name": "Hematology Lab Analyzer",
+          "purchase_date": "2025-06-01",
+          "cost": 420000.0,
+          "salvage_value": 20000.0,
+          "useful_life_years": 5
+        }
+      ],
+      "procurement_requests": [],
+      "feedbacks": [
+        {
+          "id": "FB-01",
+          "patient": "አበበ ከበደ",
+          "rating": 5,
+          "comment": "ፈጣን እና በቋንቋችን የሚጠራ ድንቅ አገልግሎት ነው!",
+          "sentiment": "POSITIVE",
+          "date": "2026-12-15"
+        }
+      ]
+    }
+  }
+}
