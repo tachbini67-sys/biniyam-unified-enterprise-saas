@@ -1,9 +1,9 @@
-import sqlite3, hashlib, datetime
-from flask import Flask, request, redirect, url_for, session, render_template_string
+import os, sqlite3, hashlib, datetime
+from flask import Flask, request, redirect, session, render_template_string, send_file
 
 app = Flask(__name__)
-app.secret_key = "biniai_v46_enterprise_secret_key"
-DB_NAME = "biniyam_enterprise_v46.db"
+app.secret_key = os.environ.get("SECRET_KEY", "biniai_v50_global_production_key")
+DB_NAME = "biniyam_enterprise_v50.db"
 
 def hash_pw(pw):
     return hashlib.sha256(pw.encode()).hexdigest()
@@ -13,7 +13,7 @@ def log_audit(tenant_id, user, action):
         c = conn.cursor()
         c.execute("SELECT hash FROM audit_logs ORDER BY id DESC LIMIT 1")
         prev = c.fetchone()
-        prev_hash = prev[0] if prev else "GENESIS_0000"
+        prev_hash = prev[0] if prev else "GENESIS_V50"
         ts = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         raw = f"{prev_hash}|{tenant_id}|{user}|{action}|{ts}"
         curr_hash = hashlib.sha256(raw.encode()).hexdigest()
@@ -33,6 +33,12 @@ def init_db():
         c.execute("""CREATE TABLE IF NOT EXISTS patients (
                         id INTEGER PRIMARY KEY AUTOINCREMENT,
                         tenant_id INTEGER, q_num TEXT, name TEXT, symptoms TEXT, ai_advice TEXT, status TEXT)""")
+        c.execute("""CREATE TABLE IF NOT EXISTS mch_records (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        tenant_id INTEGER, mother_child_name TEXT, visit_type TEXT, next_date TEXT, notes TEXT)""")
+        c.execute("""CREATE TABLE IF NOT EXISTS radiology (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        tenant_id INTEGER, patient_name TEXT, scan_type TEXT, findings TEXT)""")
         c.execute("""CREATE TABLE IF NOT EXISTS lab_tests (
                         id INTEGER PRIMARY KEY AUTOINCREMENT,
                         tenant_id INTEGER, patient_name TEXT, test_type TEXT, result TEXT, is_critical INTEGER)""")
@@ -70,7 +76,8 @@ def login():
     return render_template_string("""
     <body style="font-family:sans-serif;background:#0f172a;color:white;display:flex;justify-content:center;align-items:center;height:100vh;">
       <form method="POST" style="background:#1e293b;padding:30px;border-radius:10px;width:340px;">
-        <h2 style="color:#38bdf8;text-align:center;">BINIAI Enterprise v4.6</h2>
+        <h2 style="color:#38bdf8;text-align:center;">BINIAI Enterprise v5.0</h2>
+        <p style="text-align:center;font-size:12px;color:#94a3b8;">Global Health & Commerce Cloud SaaS</p>
         {% if err %}<p style="color:#f87171;text-align:center;">{{err}}</p>{% endif %}
         <input name="username" placeholder="Username (admin)" required style="width:100%;padding:10px;margin:8px 0;">
         <input name="password" type="password" placeholder="Password (admin123)" required style="width:100%;padding:10px;margin:8px 0;">
@@ -82,6 +89,12 @@ def login():
 def logout():
     session.clear()
     return redirect("/")
+
+@app.route("/download_backup")
+def download_backup():
+    if session.get("role") != "superadmin": return redirect("/")
+    log_audit(0, "admin", "Downloaded Full Database Backup")
+    return send_file(DB_NAME, as_attachment=True, download_name=f"biniai_backup_{datetime.date.today()}.db")
 
 @app.route("/superadmin", methods=["GET", "POST"])
 def superadmin():
@@ -107,15 +120,18 @@ def superadmin():
     return render_template_string("""
     <body style="font-family:sans-serif;background:#f1f5f9;padding:20px;">
       <div style="display:flex;justify-content:space-between;background:#0f172a;color:white;padding:15px;border-radius:8px;">
-        <h2>👑 Super Admin Panel (BiniAI Cloud SaaS)</h2>
-        <a href="/logout" style="color:#f87171;text-decoration:none;font-weight:bold;">ውጣ (Logout)</a>
+        <h2>👑 Super Admin Panel (BiniAI Cloud v5.0)</h2>
+        <div>
+          <a href="/download_backup" style="background:#eab308;color:black;padding:8px 12px;border-radius:5px;text-decoration:none;font-weight:bold;margin-right:10px;">💾 Download DB Backup</a>
+          <a href="/logout" style="color:#f87171;text-decoration:none;font-weight:bold;">ውጣ (Logout)</a>
+        </div>
       </div>
       <div style="display:flex;gap:20px;margin-top:20px;">
         <form method="POST" style="background:white;padding:20px;border-radius:8px;width:35%;">
           <h3>አዲስ ሆስፒታል / ሱቅ መዝግብ</h3>
           <input name="b_name" placeholder="የድርጅቱ ስም" required style="width:100%;padding:8px;margin:5px 0;">
           <select name="module" style="width:100%;padding:8px;margin:5px 0;">
-            <option value="Hospital">ሆስፒታል (EHR + Lab + Pharmacy + TV + IFMIS)</option>
+            <option value="Hospital">ሆስፒታል (EHR + MCH + Radiology + Lab + Pharmacy + IFMIS)</option>
             <option value="Shop">ሱቅ (POS + Inventory + IFMIS)</option>
           </select>
           <input name="days" type="number" value="30" required style="width:100%;padding:8px;margin:5px 0;">
@@ -140,9 +156,7 @@ def superadmin():
 @app.route("/dashboard", methods=["GET", "POST"])
 def dashboard():
     if "tenant_id" not in session or session["role"] == "superadmin": return redirect("/")
-    tid = session["tenant_id"]
-    role = session["role"]
-    user = session["username"]
+    tid, role, user = session["tenant_id"], session["role"], session["username"]
     with sqlite3.connect(DB_NAME) as conn:
         c = conn.cursor()
         c.execute("SELECT name, module, expires_at FROM tenants WHERE id=?", (tid,))
@@ -153,7 +167,7 @@ def dashboard():
             if act == "add_staff" and role == "tenant_admin":
                 c.execute("INSERT INTO users (tenant_id, username, password, role) VALUES (?,?,?,?)",
                           (tid, request.form["s_user"], hash_pw(request.form["s_pass"]), request.form["s_role"]))
-                log_audit(tid, user, f"Added staff {request.form['s_user']} as {request.form['s_role']}")
+                log_audit(tid, user, f"Added staff {request.form['s_user']} ({request.form['s_role']})")
             elif act == "add_patient":
                 sym = request.form["symptoms"].lower()
                 ai = "AI CDSS: መደበኛ ምርመራ ይደረግ።"
@@ -163,6 +177,14 @@ def dashboard():
                 c.execute("INSERT INTO patients (tenant_id, q_num, name, symptoms, ai_advice, status) VALUES (?,?,?,?,?,'Waiting')",
                           (tid, q, request.form["pname"], request.form["symptoms"], ai))
                 log_audit(tid, user, f"Registered patient {request.form['pname']} ({q})")
+            elif act == "add_mch":
+                c.execute("INSERT INTO mch_records (tenant_id, mother_child_name, visit_type, next_date, notes) VALUES (?,?,?,?,?)",
+                          (tid, request.form["mname"], request.form["vtype"], request.form["ndate"], request.form["mnotes"]))
+                log_audit(tid, user, f"MCH Record added for {request.form['mname']}")
+            elif act == "add_rad":
+                c.execute("INSERT INTO radiology (tenant_id, patient_name, scan_type, findings) VALUES (?,?,?,?)",
+                          (tid, request.form["rpname"], request.form["stype"], request.form["findings"]))
+                log_audit(tid, user, f"Radiology scan added for {request.form['rpname']}")
             elif act == "add_lab":
                 crit = 1 if "high" in request.form["res"].lower() or "positive" in request.form["res"].lower() else 0
                 c.execute("INSERT INTO lab_tests (tenant_id, patient_name, test_type, result, is_critical) VALUES (?,?,?,?,?)",
@@ -191,6 +213,10 @@ def dashboard():
 
         c.execute("SELECT * FROM patients WHERE tenant_id=? ORDER BY id DESC", (tid,))
         patients = c.fetchall()
+        c.execute("SELECT * FROM mch_records WHERE tenant_id=? ORDER BY id DESC", (tid,))
+        mchs = c.fetchall()
+        c.execute("SELECT * FROM radiology WHERE tenant_id=? ORDER BY id DESC", (tid,))
+        rads = c.fetchall()
         c.execute("SELECT * FROM lab_tests WHERE tenant_id=? ORDER BY id DESC", (tid,))
         labs = c.fetchall()
         c.execute("SELECT * FROM inventory WHERE tenant_id=?", (tid,))
@@ -214,13 +240,15 @@ def dashboard():
 
       {% if role == 'tenant_admin' %}
       <div style="background:#e0f2fe;padding:12px;margin-top:15px;border-radius:8px;">
-        <form method="POST" style="display:flex;gap:10px;align-items:center;">
+        <form method="POST" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
           <b>👥 RBAC የሰራተኛ መግቢያ ፍጠር:</b>
           <input type="hidden" name="act" value="add_staff">
           <input name="s_user" placeholder="Username" required>
           <input name="s_pass" placeholder="Password" required>
           <select name="s_role">
             <option value="doctor">ሐኪም (Doctor)</option>
+            <option value="mch">የእናቶችና ህጻናት ነርስ (MCH)</option>
+            <option value="radiologist">ራዲዮሎጂስት (Ultrasound/X-Ray)</option>
             <option value="lab">ላብራቶሪስት (Lab)</option>
             <option value="pharmacist">ፋርማሲስት / ሻጭ</option>
             <option value="accountant">ሂሳብ ሰራተኛ (IFMIS)</option>
@@ -237,18 +265,44 @@ def dashboard():
           <form method="POST">
             <input type="hidden" name="act" value="add_patient">
             <input name="pname" placeholder="የታካሚ ስም" required>
-            <input name="symptoms" placeholder="ምልክቶች (ለምሳሌ: ትኩሳት / ደረት)" required>
+            <input name="symptoms" placeholder="ምልክቶች (ትኩሳት / ደረት)" required>
             <button style="background:#0284c7;color:white;border:none;padding:6px 10px;">መዝግብ</button>
           </form>
           <ul>{% for p in patients %}<li><b>[{{p[2]}}] {{p[3]}}</b>: {{p[4]}} <br><span style="color:#b91c1c;font-size:13px;">{{p[5]}}</span></li>{% endfor %}</ul>
         </div>
+
+        <div style="background:white;padding:15px;border-radius:8px;box-shadow:0 1px 3px #ccc;">
+          <h3>🤰 የእናቶችና ህጻናት ክትትል (MCH & Vaccination)</h3>
+          <form method="POST">
+            <input type="hidden" name="act" value="add_mch">
+            <input name="mname" placeholder="የእናት/ህጻን ስም" required style="width:120px;">
+            <select name="vtype"><option>ANC ክትትል</option><option>ክትባት (Vaccination)</option></select>
+            <input name="ndate" type="date" required>
+            <input name="mnotes" placeholder="ማስታወሻ" style="width:100px;">
+            <button style="background:#db2777;color:white;border:none;padding:6px 10px;">መዝግብ</button>
+          </form>
+          <ul>{% for m in mchs %}<li><b>{{m[2]}}</b> ({{m[3]}}) - ቀጠሮ: <b>{{m[4]}}</b> | {{m[5]}}</li>{% endfor %}</ul>
+        </div>
+
+        <div style="background:white;padding:15px;border-radius:8px;box-shadow:0 1px 3px #ccc;">
+          <h3>🩻 ራዲዮሎጂ (Ultrasound / X-Ray / CT / MRI)</h3>
+          <form method="POST">
+            <input type="hidden" name="act" value="add_rad">
+            <input name="rpname" placeholder="የታካሚ ስም" required style="width:120px;">
+            <select name="stype"><option>Ultrasound</option><option>X-Ray</option><option>CT Scan</option><option>MRI</option></select>
+            <input name="findings" placeholder="የምርመራ ውጤት" required>
+            <button style="background:#0d9488;color:white;border:none;padding:6px 10px;">አስቀምጥ</button>
+          </form>
+          <ul>{% for r in rads %}<li><b>{{r[2]}}</b> [{{r[3]}}]: {{r[4]}}</li>{% endfor %}</ul>
+        </div>
+
         <div style="background:white;padding:15px;border-radius:8px;box-shadow:0 1px 3px #ccc;">
           <h3>🔬 ላብራቶሪ (Clinical Lab)</h3>
           <form method="POST">
             <input type="hidden" name="act" value="add_lab">
-            <input name="lpname" placeholder="የታካሚ ስም" required>
-            <input name="ttype" placeholder="ምርመራ (CBC, LFT)" required>
-            <input name="res" placeholder="ውጤት (High / Normal)" required>
+            <input name="lpname" placeholder="የታካሚ ስም" required style="width:110px;">
+            <input name="ttype" placeholder="ምርመራ (CBC, LFT)" required style="width:100px;">
+            <input name="res" placeholder="ውጤት (High / Normal)" required style="width:110px;">
             <button style="background:#7c3aed;color:white;border:none;padding:6px 10px;">አስቀምጥ</button>
           </form>
           <ul>{% for l in labs %}<li>{{l[2]}} - {{l[3]}}: <b>{{l[4]}}</b> {% if l[5]==1 %}<span style="color:red;font-weight:bold;">[CRITICAL!]</span>{% endif %}</li>{% endfor %}</ul>
@@ -286,7 +340,7 @@ def dashboard():
           </div>
         </div>
       </div>
-    </body>""", tenant=tenant, role=role, patients=patients, labs=labs, items=items, ledger=ledger, crv_sum=crv_sum, pv_sum=pv_sum, net_bal=net_bal)
+    </body>""", tenant=tenant, role=role, patients=patients, mchs=mchs, rads=rads, labs=labs, items=items, ledger=ledger, crv_sum=crv_sum, pv_sum=pv_sum, net_bal=net_bal)
 
 @app.route("/tv_queue")
 def tv_queue():
@@ -315,4 +369,5 @@ def tv_queue():
 
 if __name__ == "__main__":
     init_db()
-    app.run(debug=True, port=8000)
+    port = int(os.environ.get("PORT", 8000))
+    app.run(host="0.0.0.0", port=port)
