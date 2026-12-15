@@ -58,6 +58,9 @@ def init_db():
                       (hash_pw("admin123"),))
         conn.commit()
 
+# Initialize DB at startup so Gunicorn/Render creates tables automatically
+init_db()
+
 # --- STEP 1: PASSWORD LOGIN ---
 @app.route("/", methods=["GET", "POST"])
 def login():
@@ -80,7 +83,7 @@ def login():
     <body style="font-family:sans-serif;background:#0f172a;color:white;display:flex;justify-content:center;align-items:center;height:100vh;">
       <form method="POST" style="background:#1e293b;padding:30px;border-radius:10px;width:340px;">
         <h2 style="color:#38bdf8;text-align:center;">BINIAI Enterprise v5.1</h2>
-        <p style="text-align:center;font-size:12px;color:#34d399;">🛡️ Protected by 2FA & SHA-256 Security</p>
+        <p style="text-align:center;font-size:12px;color:#34d399;">🛡 Protected by 2FA & SHA-256 Security</p>
         {% if err %}<p style="color:#f87171;text-align:center;">{{err}}</p>{% endif %}
         <input name="username" placeholder="Username (admin)" required style="width:100%;padding:10px;margin:8px 0;">
         <input name="password" type="password" placeholder="Password (admin123)" required style="width:100%;padding:10px;margin:8px 0;">
@@ -195,6 +198,8 @@ def dashboard():
         c = conn.cursor()
         c.execute("SELECT name, module, expires_at FROM tenants WHERE id=?", (tid,))
         tenant = c.fetchone()
+        if not tenant:
+            return redirect("/logout")
         
         if request.method == "POST":
             act = request.form.get("act")
@@ -265,7 +270,7 @@ def dashboard():
     return render_template_string("""
     <body style="font-family:sans-serif;background:#f8fafc;padding:15px;">
       <div style="display:flex;justify-content:space-between;background:#0284c7;color:white;padding:15px;border-radius:8px;">
-        <div><b>🏥/🏪 {{tenant[0]}}</b> ({{tenant[1]}}) | Role: <b>{{role}}</b> | 🛡️ 2FA Active</div>
+        <div><b>🏥/🏪 {{tenant[0]}}</b> ({{tenant[1]}}) | Role: <b>{{role}}</b> | 🛡 2FA Active</div>
         <div>
           {% if tenant[1]=='Hospital' %}<a href="/tv_queue" target="_blank" style="background:#facc15;color:black;padding:6px 12px;border-radius:5px;text-decoration:none;font-weight:bold;margin-right:10px;">📺 Smart TV Queue (6-Lang)</a>{% endif %}
           <a href="/logout" style="color:white;font-weight:bold;">ውጣ</a>
@@ -402,6 +407,5 @@ def tv_queue():
     </body>""", qlist=qlist)
 
 if __name__ == "__main__":
-    init_db()
     port = int(os.environ.get("PORT", 8000))
     app.run(host="0.0.0.0", port=port)
