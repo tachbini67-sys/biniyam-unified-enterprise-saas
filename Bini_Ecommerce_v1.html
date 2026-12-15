@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="am">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bini E-commerce | ቢኒ ኢኮሜርስ - International Standard Store</title>
+    <style>
+        :root {
+            --primary: #0f172a;
+            --accent: #2563eb;
+            --accent-hover: #1d4ed8;
+            --bg: #f8fafc;
+            --card-bg: #ffffff;
+            --text: #1e293b;
+            --muted: #64748b;
+            --border: #e2e8f0;
+            --success: #16a34a;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+        body { background-color: var(--bg); color: var(--text); line-height: 1.5; }
+        
+        /* Header & Nav */
+        header {
+            background: var(--primary);
+            color: white;
+            padding: 1rem 5%;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            position: sticky;
+            top: 0;
+            z-index: 100;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        .brand { font-size: 1.5rem; font-weight: 800; letter-spacing: -0.5px; }
+        .brand span { color: #38bdf8; }
+        .search-bar {
+            display: flex;
+            flex: 1;
+            max-width: 450px;
+            margin: 0.5rem 1rem;
+        }
+        .search-bar input {
+            width: 100%;
+            padding: 0.6rem 1rem;
+            border: none;
+            border-radius: 6px 0 0 6px;
+            outline: none;
+        }
+        .search-bar button {
+            background: var(--accent);
+            color: white;
+            border: none;
+            padding: 0 1.2rem;
+            border-radius: 0 6px 6px 0;
+            cursor: pointer;
+            font-weight: 600;
+        }
+        .nav-actions { display: flex; gap: 1rem; align-items: center; }
+        .btn {
+            background: var(--accent);
+            color: white;
+            border: none;
+            padding: 0.55rem 1rem;
+            border-radius: 6px;
+            cursor: pointer;
+            font-weight: 600;
+            font-size: 0.9rem;
+            transition: background 0.2s;
+        }
+        .btn:hover { background: var(--accent-hover); }
+        .btn-outline { background: transparent; border: 1px solid #475569; color: white; }
+        .btn-outline:hover { background: #1e293b; }
+
+        /* Hero Banner */
+        .hero {
+            background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
+            color: white;
+            padding: 3rem 5%;
+            text-align: center;
+        }
+        .hero h1 { font-size: 2.2rem; margin-bottom: 0.5rem; }
+        .hero p { color: #cbd5e1; max-width: 600px; margin: 0 auto 1.5rem; }
+
+        /* Main Container */
+        .container { max-width: 1200px; margin: 2rem auto; padding: 0 5%; }
+        
+        /* Filters */
+        .filters { display: flex; gap: 0.75rem; margin-bottom: 1.5rem; flex-wrap: wrap; }
+        .filter-btn {
+            background: white;
+            border: 1px solid var(--border);
+            padding: 0.45rem 1rem;
+            border-radius: 20px;
+            cursor: pointer;
+            font-weight: 500;
+            color: var(--text);
+        }
+        .filter-btn.active { background: var(--primary); color: white; border-color: var(--primary); }
+
+        /* Product Grid */
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+            gap: 1.5rem;
+        }
+        .card {
+            background: var(--card-bg);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+        .card:hover { transform: translateY(-3px); box-shadow: 0 10px 20px rgba(0,0,0,0.06); }
+        .card-img {
+            height: 170px;
+            background: #e2e8f0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 3rem;
+        }
+        .card-body { padding: 1.2rem; flex: 1; display: flex; flex-direction: column; }
+        .category-tag { font-size: 0.75rem; color: var(--accent); font-weight: 700; text-transform: uppercase; }
+        .card-title { font-size: 1.1rem; font-weight: 700; margin: 0.3rem 0; }
+        .card-desc { font-size: 0.85rem; color: var(--muted); margin-bottom: 1rem; flex: 1; }
+        .card-footer { display: flex; justify-content: space-between; align-items: center; margin-top: auto; }
+        .price { font-size: 1.15rem; font-weight: 800; color: var(--primary); }
+
+        /* Modals & Drawers */
+        .modal-backdrop {
+            position: fixed; inset: 0; background: rgba(0,0,0,0.5);
+            display: none; align-items: center; justify-content: center; z-index: 200;
+            padding: 1rem;
+        }
+        .modal-backdrop.open { display: flex; }
+        .modal {
+            background: white; width: 100%; max-width: 520px; border-radius: 12px;
+            padding: 1.5rem; max-height: 90vh; overflow-y: auto;
+        }
+        .modal-header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border); padding-bottom: 0.8rem; margin-bottom: 1rem; }
+        .close-btn { background: none; border: none; font-size: 1.5rem; cursor: pointer; color: var(--muted); }
+        
+        /* Cart Items */
+        .cart-item { display: flex; justify-content: space-between; align-items: center; padding: 0.75rem 0; border-bottom: 1px solid var(--border); }
+        .qty-controls { display: flex; align-items: center; gap: 0.5rem; }
+        .qty-btn { width: 26px; height: 26px; border: 1px solid var(--border); background: #f1f5f9; border-radius: 4px; cursor: pointer; }
+        
+        /* Forms */
+        .form-group { margin-bottom: 1rem; }
+        .form-group label { display: block; font-size: 0.85rem; font-weight: 600; margin-bottom: 0.3rem; }
+        .form-group input, .form-group select {
+            width: 100%; padding: 0.6rem; border: 1px solid var(--border); border-radius: 6px;
+        }
+        .payment-methods { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; margin-top: 0.4rem; }
+        .pay-option {
+            border: 1px solid var(--border); padding: 0.6rem; border-radius: 6px;
+            text-align: center; cursor: pointer; font-size: 0.85rem; font-weight: 600;
+        }
+        .pay-option.selected { border-color: var(--accent); background: #eff6ff; color: var(--accent); }
+
+        /* Footer */
+        footer { background: var(--primary); color: #94a3b8; text-align: center; padding: 2rem 5%; margin-top: 4rem; font-size: 0.9rem; }
+    </style>
+</head>
+<body>
+
+<header>
+    <div class="brand">Bini <span>E-commerce</span></div>
+    <div class="search-bar">
+        <input type="text" id="searchInput" placeholder="ምርቶችን ይፈልጉ (Search products)..." oninput="renderProducts()">
+        <button onclick="renderProducts()">ፈልግ</button>
+    </div>
+    <div class="nav-actions">
+        <button class="btn btn-outline" onclick="toggleCurrency()" id="currencyBtn">ETB (ብር)</button>
+        <button class="btn btn-outline" onclick="openModal('adminModal')">+ ምርት ጨምር (Admin)</button>
+        <button class="btn" onclick="openModal('cartModal')">🛒 ጋሪ (<span id="cartCount">0</span>)</button>
+    </div>
+</header>
+
+<section class="hero">
+    <h1>ቢኒ ኢኮሜርስ (Bini E-commerce)</h1>
+    <p>ዓለም አቀፍ ደረጃውን የጠበቀ የኦንላይን ግብይት ስርዓት — በቴሌብር፣ በባንክ እና በዓለም አቀፍ ካርዶች በቀላሉ ይክፈሉ።</p>
+</section>
+
+<main class="container">
+    <div class="filters" id="categoryFilters">
+        <button class="filter-btn active" onclick="setCategory('All', this)">ሁሉም (All)</button>
+        <button class="filter-btn" onclick="setCategory('Electronics', this)">ኤሌክትሮኒክስ (Electronics)</button>
+        <button class="filter-btn" onclick="setCategory('Audio & Studio', this)">የሙዚቃ መሳሪያዎች (Studio)</button>
+        <button class="filter-btn" onclick="setCategory('Fashion', this)">አልባሳት (Fashion)</button>
+        <button class="filter-btn" onclick="setCategory('Software', this)">ሶፍትዌር (Software)</button>
+    </div>
+
+    <div class="grid" id="productGrid"></div>
+</main>
+
+<!-- Cart & Checkout Modal -->
+<div class="modal-backdrop" id="cartModal">
+    <div class="modal">
+        <div class="modal-header">
+            <h3>የግዢ ጋሪ (Shopping Cart)</h3>
+            <button class="close-btn" onclick="closeModal('cartModal')">&times;</button>
+        </div>
+        <div id="cartItems"></div>
+        <div style="margin-top: 1rem; font-weight: 800; font-size: 1.1rem; display: flex; justify-content: space-between;">
+            <span>ጠቅላላ ዋጋ (Total):</span>
+            <span id="cartTotal">0 ETB</span>
+        </div>
+
+        <div id="checkoutSection" style="margin-top: 1.5rem; border-top: 1px solid var(--border); padding-top: 1rem;">
+            <h4 style="margin-bottom: 0.8rem;">የመክፈያ እና መላኪያ መረጃ (Checkout)</h4>
+            <div class="form-group">
+                <label>ሙሉ ስም (Full Name)</label>
+                <input type="text" id="custName" placeholder="ለምሳሌ፡ ቢኒያም ታችበሌ">
+            </div>
+            <div class="form-group">
+                <label>ስልክ ቁጥር እና አድራሻ (Phone & Address)</label>
+                <input type="text" id="custAddress" placeholder="ድሬዳዋ / አዲስ አበባ - 09...">
+            </div>
+            <div class="form-group">
+                <label>የክፍያ አማራጭ ይምረጡ (Payment Method)</label>
+                <div class="payment-methods">
+                    <div class="pay-option selected" onclick="selectPayment(this, 'Telebirr')">Telebirr (ቴሌብር)</div>
+                    <div class="pay-option" onclick="selectPayment(this, 'CBE Birr / Bank')">CBE / Abyssinia Bank</div>
+                    <div class="pay-option" onclick="selectPayment(this, 'Chapa Gateway')">Chapa (ቻፓ)</div>
+                    <div class="pay-option" onclick="selectPayment(this, 'International Card')">Visa / Mastercard</div>
+                </div>
+            </div>
+            <button class="btn" style="width: 100%; padding: 0.8rem; font-size: 1rem;" onclick="completeOrder()">ትዕዛዙን አጠናቅቅ (Place Order)</button>
+        </div>
+    </div>
+</div>
+
+<!-- Admin Add Product Modal -->
+<div class="modal-backdrop" id="adminModal">
+    <div class="modal">
+        <div class="modal-header">
+            <h3>አዲስ ምርት መጨመሪያ (Admin Panel)</h3>
+            <button class="close-btn" onclick="closeModal('adminModal')">&times;</button>
+        </div>
+        <div class="form-group">
+            <label>የምርት ስም (Product Title)</label>
+            <input type="text" id="newTitle" placeholder="ለምሳሌ፡ Studio Condenser Mic">
+        </div>
+        <div class="form-group">
+            <label>ምድብ (Category)</label>
+            <select id="newCategory">
+                <option value="Electronics">Electronics</option>
+                <option value="Audio & Studio">Audio & Studio</option>
+                <option value="Fashion">Fashion</option>
+                <option value="Software">Software</option>
+            </select>
+        </div>
+        <div class="form-group">
+            <label>ዋጋ በብር (Price in ETB)</label>
+            <input type="number" id="newPrice" placeholder="5500">
+        </div>
+        <div class="form-group">
+            <label>አጭር መግለጫ (Description)</label>
+            <input type="text" id="newDesc" placeholder="ጥራት ያለው ዘመናዊ ምርት...">
+        </div>
+        <button class="btn" style="width: 100%;" onclick="addNewProduct()">ምርቱን መዝግብ (Save Product)</button>
+    </div>
+</div>
+
+<footer>
+    <p>&copy; 2026 Bini E-commerce | Powered by Biniyam Tachbele Bekele Technology - Dire Dawa, Ethiopia.</p>
+</footer>
+
+<script>
+    const EXCHANGE_RATE = 125; // 1 USD = 125 ETB
+    let currency = 'ETB';
+    let selectedCategory = 'All';
+    let selectedPayment = 'Telebirr';
+
+    let products = JSON.parse(localStorage.getItem('bini_products')) || [
+        { id: 1, title: 'Samsung Galaxy A17 Smartphone', category: 'Electronics', priceETB: 32000, icon: '📱', desc: '128GB Storage, Super AMOLED Display, Long-lasting Battery.' },
+        { id: 2, title: 'Pro Studio Headphones', category: 'Audio & Studio', priceETB: 8500, icon: '🎧', desc: 'High-precision audio monitoring for music production and mixing.' },
+        { id: 3, title: 'Enterprise POS & Queue Software', category: 'Software', priceETB: 45000, icon: '💻', desc: 'Custom web-based management system built for modern businesses.' },
+        { id: 4, title: 'Wireless Mechanical Keyboard', category: 'Electronics', priceETB: 6200, icon: '⌨️', desc: 'Backlit tactile switches with multi-device Bluetooth connectivity.' },
+        { id: 5, title: 'Ethiopian Cotton Habesha Jacket', category: 'Fashion', priceETB: 4800, icon: '🧥', desc: 'Modern tailored jacket crafted with authentic handwoven Ethiopian fabric.' },
+        { id: 6, title: 'USB Audio Interface 2x2', category: 'Audio & Studio', priceETB: 14500, icon: '🎛️', desc: '24-bit/192kHz studio-grade recording interface with phantom power.' }
+    ];
+
+    let cart = JSON.parse(localStorage.getItem('bini_cart')) || [];
+
+    function formatPrice(etb) {
+        if (currency === 'ETB') return etb.toLocaleString() + ' ETB';
+        return '$' + (etb / EXCHANGE_RATE).toFixed(2) + ' USD';
+    }
+
+    function toggleCurrency() {
+        currency = currency === 'ETB' ? 'USD' : 'ETB';
+        document.getElementById('currencyBtn').innerText = currency === 'ETB' ? 'ETB (ብር)' : 'USD ($)';
+        renderProducts();
+        renderCart();
+    }
+
+    function setCategory(cat, btn) {
+        selectedCategory = cat;
+        document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        renderProducts();
+    }
+
+    function renderProducts() {
+        const query = document.getElementById('searchInput').value.toLowerCase();
+        const grid = document.getElementById('productGrid');
+        const filtered = products.filter(p => {
+            const matchCat = selectedCategory === 'All' || p.category === selectedCategory;
+            const matchText = p.title.toLowerCase().includes(query) || p.desc.toLowerCase().includes(query);
+            return matchCat && matchText;
+        });
+
+        grid.innerHTML = filtered.map(p => `
+            <div class="card">
+                <div class="card-img">${p.icon || '📦'}</div>
+                <div class="card-body">
+                    <span class="category-tag">${p.category}</span>
+                    <div class="card-title">${p.title}</div>
+                    <div class="card-desc">${p.desc}</div>
+                    <div class="card-footer">
+                        <span class="price">${formatPrice(p.priceETB)}</span>
+                        <button class="btn" onclick="addToCart(${p.id})">+ ጋሪ ውስጥ ክተት</button>
+                    </div>
+                </div>
+            </div>
+        `).join('');
+    }
+
+    function addToCart(id) {
+        const existing = cart.find(item => item.id === id);
+        if (existing) {
+            existing.qty += 1;
+        } else {
+            const prod = products.find(p => p.id === id);
+            cart.push({ ...prod, qty: 1 });
+        }
+        saveAndRenderCart();
+    }
+
+    function updateQty(id, delta) {
+        const item = cart.find(i => i.id === id);
+        if (!item) return;
+        item.qty += delta;
+        if (item.qty <= 0) {
+            cart = cart.filter(i => i.id !== id);
+        }
+        saveAndRenderCart();
+    }
+
+    function saveAndRenderCart() {
+        localStorage.setItem('bini_cart', JSON.stringify(cart));
+        renderCart();
+    }
+
+    function renderCart() {
+        const count = cart.reduce((sum, item) => sum + item.qty, 0);
+        document.getElementById('cartCount').innerText = count;
+
+        const container = document.getElementById('cartItems');
+        if (cart.length === 0) {
+            container.innerHTML = '<p style="color: var(--muted); text-align: center; padding: 1rem;">ጋሪዎ ባዶ ነው (Your cart is empty).</p>';
+            document.getElementById('cartTotal').innerText = formatPrice(0);
+            return;
+        }
+
+        let totalETB = 0;
+        container.innerHTML = cart.map(item => {
+            totalETB += item.priceETB * item.qty;
+            return `
+                <div class="cart-item">
+                    <div>
+                        <div style="font-weight: 700;">${item.title}</div>
+                        <div style="font-size: 0.85rem; color: var(--muted);">${formatPrice(item.priceETB)}</div>
+                    </div>
+                    <div class="qty-controls">
+                        <button class="qty-btn" onclick="updateQty(${item.id}, -1)">-</button>
+                        <span>${item.qty}</span>
+                        <button class="qty-btn" onclick="updateQty(${item.id}, 1)">+</button>
+                    </div>
+                </div>
+            `;
+        }).join('');
+
+        document.getElementById('cartTotal').innerText = formatPrice(totalETB);
+    }
+
+    function selectPayment(el, method) {
+        selectedPayment = method;
+        document.querySelectorAll('.pay-option').forEach(opt => opt.classList.remove('selected'));
+        el.classList.add('selected');
+    }
+
+    function completeOrder() {
+        if (cart.length === 0) return alert('እባክዎ መጀመሪያ ምርት ወደ ጋሪ ይጨምሩ!');
+        const name = document.getElementById('custName').value.trim();
+        const addr = document.getElementById('custAddress').value.trim();
+        if (!name || !addr) return alert('እባክዎ ስም እና አድራሻ ያስገቡ!');
+
+        alert(`እናመሰግናለን ${name}!
+ትዕዛዝዎ በ ${selectedPayment} በኩል በተሳካ ሁኔታ ተመዝግቧል።
+መላኪያ አድራሻ፡ ${addr}`);
+        cart = [];
+        saveAndRenderCart();
+        closeModal('cartModal');
+    }
+
+    function addNewProduct() {
+        const title = document.getElementById('newTitle').value.trim();
+        const category = document.getElementById('newCategory').value;
+        const priceETB = parseFloat(document.getElementById('newPrice').value);
+        const desc = document.getElementById('newDesc').value.trim();
+
+        if (!title || !priceETB || !desc) return alert('እባክዎ ሁሉንም ቦታዎች ይሙሉ!');
+
+        products.unshift({
+            id: Date.now(),
+            title,
+            category,
+            priceETB,
+            icon: '🛍️',
+            desc
+        });
+
+        localStorage.setItem('bini_products', JSON.stringify(products));
+        renderProducts();
+        closeModal('adminModal');
+        document.getElementById('newTitle').value = '';
+        document.getElementById('newPrice').value = '';
+        document.getElementById('newDesc').value = '';
+    }
+
+    function openModal(id) {
+        document.getElementById(id).classList.add('open');
+        if (id === 'cartModal') renderCart();
+    }
+
+    function closeModal(id) {
+        document.getElementById(id).classList.remove('open');
+    }
+
+    renderProducts();
+    renderCart();
+</script>
+</body>
+</html>
