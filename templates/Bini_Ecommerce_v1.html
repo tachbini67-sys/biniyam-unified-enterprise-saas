@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bini Ecommerce | Global Enterprise SaaS</title>
+    <style>
+        :root {
+            --primary: #0f172a;
+            --accent: #2563eb;
+            --bg: #f8fafc;
+            --card: #ffffff;
+            --text: #1e293b;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        body { background-color: var(--bg); color: var(--text); }
+        header {
+            background-color: var(--primary);
+            color: white;
+            padding: 1rem 2rem;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .brand { font-size: 1.5rem; font-weight: bold; letter-spacing: 0.5px; }
+        .brand span { color: #38bdf8; }
+        nav a { color: #cbd5e1; text-decoration: none; margin-left: 1.5rem; font-size: 0.95rem; }
+        nav a:hover { color: white; }
+        .hero {
+            background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
+            color: white;
+            text-align: center;
+            padding: 3.5rem 1rem;
+        }
+        .hero h1 { font-size: 2.2rem; margin-bottom: 0.75rem; }
+        .hero p { color: #94a3b8; max-width: 600px; margin: 0 auto 1.5rem; }
+        .container { max-width: 1100px; margin: 2rem auto; padding: 0 1rem; }
+        .section-title { font-size: 1.4rem; margin-bottom: 1.5rem; color: var(--primary); }
+        .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1.5rem; }
+        .card {
+            background: var(--card);
+            border-radius: 10px;
+            padding: 1.5rem;
+            box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05);
+            border: 1px solid #e2e8f0;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+        }
+        .card h3 { font-size: 1.15rem; margin-bottom: 0.5rem; }
+        .card p { font-size: 0.9rem; color: #64748b; margin-bottom: 1rem; }
+        .price { font-size: 1.25rem; font-weight: bold; color: var(--accent); margin-bottom: 1rem; }
+        .btn {
+            background-color: var(--accent);
+            color: white;
+            border: none;
+            padding: 0.65rem 1rem;
+            border-radius: 6px;
+            cursor: pointer;
+            font-weight: 600;
+            text-align: center;
+            transition: background 0.2s;
+        }
+        .btn:hover { background-color: #1d4ed8; }
+        footer {
+            text-align: center;
+            padding: 2rem;
+            margin-top: 3rem;
+            color: #64748b;
+            font-size: 0.85rem;
+            border-top: 1px solid #e2e8f0;
+        }
+    </style>
+</head>
+<body>
+
+<header>
+    <div class="brand">Bini<span>Ecommerce</span></div>
+    <nav>
+        <a href="/">Home</a>
+        <a href="#products">Products</a>
+        <a href="/hospital">Tibeb BiniAI</a>
+        <a href="/queue">EthioQueue</a>
+    </nav>
+</header>
+
+<section class="hero">
+    <h1>Biniyam Unified Enterprise SaaS</h1>
+    <p>Global E-Commerce, AI Hospital Management (Tibeb BiniAI), and Smart Queue Systems in one unified platform.</p>
+</section>
+
+<div class="container" id="products">
+    <h2 class="section-title">Featured Enterprise Solutions & Products</h2>
+    <div class="grid">
+        <div class="card">
+            <div>
+                <h3>Enterprise Cloud POS</h3>
+                <p>Complete retail and inventory management with instant analytics.</p>
+            </div>
+            <div>
+                <div class="price">$49.00 / mo</div>
+                <button class="btn" onclick="alert('Added to cart!')">Order Now</button>
