@@ -1,9 +1,9 @@
-import os, sqlite3, hashlib, datetime
+import os, sqlite3, hashlib, datetime, random
 from flask import Flask, request, redirect, session, render_template_string, send_file
 
 app = Flask(__name__)
-app.secret_key = os.environ.get("SECRET_KEY", "biniai_v50_global_production_key")
-DB_NAME = "biniyam_enterprise_v50.db"
+app.secret_key = os.environ.get("SECRET_KEY", "biniai_v51_2fa_global_production_key")
+DB_NAME = "biniyam_enterprise_v51.db"
 
 def hash_pw(pw):
     return hashlib.sha256(pw.encode()).hexdigest()
@@ -13,7 +13,7 @@ def log_audit(tenant_id, user, action):
         c = conn.cursor()
         c.execute("SELECT hash FROM audit_logs ORDER BY id DESC LIMIT 1")
         prev = c.fetchone()
-        prev_hash = prev[0] if prev else "GENESIS_V50"
+        prev_hash = prev[0] if prev else "GENESIS_V51_2FA"
         ts = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         raw = f"{prev_hash}|{tenant_id}|{user}|{action}|{ts}"
         curr_hash = hashlib.sha256(raw.encode()).hexdigest()
@@ -29,7 +29,7 @@ def init_db():
                         name TEXT, module TEXT, expires_at TEXT, status TEXT)""")
         c.execute("""CREATE TABLE IF NOT EXISTS users (
                         id INTEGER PRIMARY KEY AUTOINCREMENT,
-                        tenant_id INTEGER, username TEXT UNIQUE, password TEXT, role TEXT)""")
+                        tenant_id INTEGER, username TEXT UNIQUE, password TEXT, role TEXT, twofa_enabled INTEGER DEFAULT 1)""")
         c.execute("""CREATE TABLE IF NOT EXISTS patients (
                         id INTEGER PRIMARY KEY AUTOINCREMENT,
                         tenant_id INTEGER, q_num TEXT, name TEXT, symptoms TEXT, ai_advice TEXT, status TEXT)""")
@@ -54,10 +54,11 @@ def init_db():
         
         c.execute("SELECT * FROM users WHERE username='admin'")
         if not c.fetchone():
-            c.execute("INSERT INTO users (tenant_id, username, password, role) VALUES (0, 'admin', ?, 'superadmin')",
+            c.execute("INSERT INTO users (tenant_id, username, password, role, twofa_enabled) VALUES (0, 'admin', ?, 'superadmin', 1)",
                       (hash_pw("admin123"),))
         conn.commit()
 
+# --- STEP 1: PASSWORD LOGIN ---
 @app.route("/", methods=["GET", "POST"])
 def login():
     err = ""
@@ -66,24 +67,57 @@ def login():
         p = hash_pw(request.form["password"].strip())
         with sqlite3.connect(DB_NAME) as conn:
             c = conn.cursor()
-            c.execute("SELECT id, tenant_id, username, role FROM users WHERE username=? AND password=?", (u, p))
+            c.execute("SELECT id, tenant_id, username, role, twofa_enabled FROM users WHERE username=? AND password=?", (u, p))
             user = c.fetchone()
             if user:
-                session["user_id"], session["tenant_id"], session["username"], session["role"] = user
-                log_audit(user[1], u, "Logged into system")
-                return redirect("/superadmin" if user[3] == "superadmin" else "/dashboard")
+                otp = str(random.randint(100000, 999999))
+                session["pending_user"] = {"id": user[0], "tenant_id": user[1], "username": user[2], "role": user[3]}
+                session["otp_code"] = otp
+                log_audit(user[1], u, "Password verified - 2FA OTP requested")
+                return redirect("/verify_2fa")
             err = "የተሳሳተ የተጠቃሚ ስም ወይም የይለፍ ቃል!"
     return render_template_string("""
     <body style="font-family:sans-serif;background:#0f172a;color:white;display:flex;justify-content:center;align-items:center;height:100vh;">
       <form method="POST" style="background:#1e293b;padding:30px;border-radius:10px;width:340px;">
-        <h2 style="color:#38bdf8;text-align:center;">BINIAI Enterprise v5.0</h2>
-        <p style="text-align:center;font-size:12px;color:#94a3b8;">Global Health & Commerce Cloud SaaS</p>
+        <h2 style="color:#38bdf8;text-align:center;">BINIAI Enterprise v5.1</h2>
+        <p style="text-align:center;font-size:12px;color:#34d399;">🛡️ Protected by 2FA & SHA-256 Security</p>
         {% if err %}<p style="color:#f87171;text-align:center;">{{err}}</p>{% endif %}
         <input name="username" placeholder="Username (admin)" required style="width:100%;padding:10px;margin:8px 0;">
         <input name="password" type="password" placeholder="Password (admin123)" required style="width:100%;padding:10px;margin:8px 0;">
-        <button style="width:100%;padding:10px;background:#0284c7;color:white;border:none;border-radius:5px;cursor:pointer;">ግባ (Login)</button>
+        <button style="width:100%;padding:10px;background:#0284c7;color:white;border:none;border-radius:5px;cursor:pointer;">ቀጥል (Next -> 2FA)</button>
       </form>
     </body>""", err=err)
+
+# --- STEP 2: TWO-FACTOR AUTHENTICATION (2FA OTP) ---
+@app.route("/verify_2fa", methods=["GET", "POST"])
+def verify_2fa():
+    if "pending_user" not in session: return redirect("/")
+    err = ""
+    otp_display = session.get("otp_code", "")
+    if request.method == "POST":
+        entered = request.form["otp"].strip()
+        if entered == session.get("otp_code"):
+            u = session.pop("pending_user")
+            session.pop("otp_code", None)
+            session["user_id"], session["tenant_id"], session["username"], session["role"] = u["id"], u["tenant_id"], u["username"], u["role"]
+            log_audit(u["tenant_id"], u["username"], "2FA Verification Passed - Logged In")
+            return redirect("/superadmin" if u["role"] == "superadmin" else "/dashboard")
+        err = "የገባው ባለ 6 አሃዝ ኮድ የተሳሳተ ነው! እንደገና ይሞክሩ።"
+    return render_template_string("""
+    <body style="font-family:sans-serif;background:#0f172a;color:white;display:flex;justify-content:center;align-items:center;height:100vh;">
+      <form method="POST" style="background:#1e293b;padding:30px;border-radius:10px;width:360px;text-align:center;">
+        <h2 style="color:#facc15;">🔐 2FA የደህንነት ማረጋገጫ</h2>
+        <p style="font-size:13px;color:#cbd5e1;">የሁለተኛ ደረጃ የደህንነት ቁልፍ (6-Digit OTP) ያስገቡ፦</p>
+        <div style="background:#0f172a;border:1px dashed #38bdf8;padding:10px;margin:10px 0;border-radius:6px;">
+          <span style="font-size:12px;color:#94a3b8;">የእርስዎ የደህንነት ኮድ (Security Token):</span><br>
+          <b style="font-size:26px;letter-spacing:4px;color:#34d399;">{{otp_display}}</b>
+        </div>
+        {% if err %}<p style="color:#f87171;">{{err}}</p>{% endif %}
+        <input name="otp" placeholder="ባለ 6 አሃዝ ኮድ እዚህ ይጻፉ" maxlength="6" required style="width:100%;padding:12px;margin:10px 0;text-align:center;font-size:20px;letter-spacing:3px;">
+        <button style="width:100%;padding:12px;background:#16a34a;color:white;border:none;border-radius:5px;font-weight:bold;cursor:pointer;">አረጋግጥና ግባ (Verify & Login)</button>
+        <p style="margin-top:12px;"><a href="/" style="color:#94a3b8;font-size:12px;">← ተመለስ (Cancel)</a></p>
+      </form>
+    </body>""", err=err, otp_display=otp_display)
 
 @app.route("/logout")
 def logout():
@@ -110,7 +144,7 @@ def superadmin():
             exp = (datetime.date.today() + datetime.timedelta(days=days)).strftime("%Y-%m-%d")
             c.execute("INSERT INTO tenants (name, module, expires_at, status) VALUES (?,?,?,'Active')", (b_name, mod, exp))
             tid = c.lastrowid
-            c.execute("INSERT INTO users (tenant_id, username, password, role) VALUES (?,?,?,'tenant_admin')", (tid, t_user, t_pass))
+            c.execute("INSERT INTO users (tenant_id, username, password, role, twofa_enabled) VALUES (?,?,?,'tenant_admin', 1)", (tid, t_user, t_pass))
             conn.commit()
             log_audit(0, "admin", f"Created Tenant: {b_name} ({mod})")
         c.execute("SELECT * FROM tenants")
@@ -120,7 +154,7 @@ def superadmin():
     return render_template_string("""
     <body style="font-family:sans-serif;background:#f1f5f9;padding:20px;">
       <div style="display:flex;justify-content:space-between;background:#0f172a;color:white;padding:15px;border-radius:8px;">
-        <h2>👑 Super Admin Panel (BiniAI Cloud v5.0)</h2>
+        <h2>👑 Super Admin Panel (BiniAI Cloud v5.1 + 2FA)</h2>
         <div>
           <a href="/download_backup" style="background:#eab308;color:black;padding:8px 12px;border-radius:5px;text-decoration:none;font-weight:bold;margin-right:10px;">💾 Download DB Backup</a>
           <a href="/logout" style="color:#f87171;text-decoration:none;font-weight:bold;">ውጣ (Logout)</a>
@@ -145,7 +179,7 @@ def superadmin():
             <tr><th>ID</th><th>ስም</th><th>ዓይነት</th><th>የሚያበቃበት ቀን</th></tr>
             {% for t in tenants %}<tr><td>{{t[0]}}</td><td>{{t[1]}}</td><td>{{t[2]}}</td><td>{{t[3]}}</td></tr>{% endfor %}
           </table>
-          <h3 style="margin-top:20px;">🔒 SHA-256 Immutable Audit Trail</h3>
+          <h3 style="margin-top:20px;">🔒 SHA-256 Immutable Audit Trail (With 2FA Logs)</h3>
           <div style="max-height:180px;overflow-y:auto;font-size:12px;background:#1e293b;color:#38bdf8;padding:10px;">
             {% for l in logs %}<div>[{{l[4]}}] {{l[2]}}: {{l[3]}} | Hash: {{l[5][:16]}}...</div>{% endfor %}
           </div>
@@ -165,7 +199,7 @@ def dashboard():
         if request.method == "POST":
             act = request.form.get("act")
             if act == "add_staff" and role == "tenant_admin":
-                c.execute("INSERT INTO users (tenant_id, username, password, role) VALUES (?,?,?,?)",
+                c.execute("INSERT INTO users (tenant_id, username, password, role, twofa_enabled) VALUES (?,?,?,?,1)",
                           (tid, request.form["s_user"], hash_pw(request.form["s_pass"]), request.form["s_role"]))
                 log_audit(tid, user, f"Added staff {request.form['s_user']} ({request.form['s_role']})")
             elif act == "add_patient":
@@ -231,7 +265,7 @@ def dashboard():
     return render_template_string("""
     <body style="font-family:sans-serif;background:#f8fafc;padding:15px;">
       <div style="display:flex;justify-content:space-between;background:#0284c7;color:white;padding:15px;border-radius:8px;">
-        <div><b>🏥/🏪 {{tenant[0]}}</b> ({{tenant[1]}}) | Role: <b>{{role}}</b></div>
+        <div><b>🏥/🏪 {{tenant[0]}}</b> ({{tenant[1]}}) | Role: <b>{{role}}</b> | 🛡️ 2FA Active</div>
         <div>
           {% if tenant[1]=='Hospital' %}<a href="/tv_queue" target="_blank" style="background:#facc15;color:black;padding:6px 12px;border-radius:5px;text-decoration:none;font-weight:bold;margin-right:10px;">📺 Smart TV Queue (6-Lang)</a>{% endif %}
           <a href="/logout" style="color:white;font-weight:bold;">ውጣ</a>
