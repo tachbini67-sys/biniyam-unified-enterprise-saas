@@ -1,18 +1,19 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="am">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Bini Ecommerce | Global Enterprise SaaS</title>
+    <title>ቢኒ ኢ-ኮሜርስ | ሱቅ እና የእቃ መመዝገቢያ ሲስተም</title>
     <style>
         :root {
             --primary: #0f172a;
             --accent: #2563eb;
-            --bg: #f8fafc;
+            --success: #16a34a;
+            --bg: #f1f5f9;
             --card: #ffffff;
             --text: #1e293b;
         }
-        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', 'Nyala', Tahoma, sans-serif; }
         body { background-color: var(--bg); color: var(--text); }
         header {
             background-color: var(--primary);
@@ -21,37 +22,67 @@
             display: flex;
             justify-content: space-between;
             align-items: center;
-            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            box-shadow: 0 2px 6px rgba(0,0,0,0.15);
         }
-        .brand { font-size: 1.5rem; font-weight: bold; letter-spacing: 0.5px; }
+        .brand { font-size: 1.5rem; font-weight: bold; }
         .brand span { color: #38bdf8; }
-        nav a { color: #cbd5e1; text-decoration: none; margin-left: 1.5rem; font-size: 0.95rem; }
+        nav a { color: #cbd5e1; text-decoration: none; margin-left: 1.5rem; font-size: 0.95rem; font-weight: 500; }
         nav a:hover { color: white; }
         .hero {
             background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
             color: white;
             text-align: center;
-            padding: 3.5rem 1rem;
+            padding: 2.5rem 1rem;
         }
-        .hero h1 { font-size: 2.2rem; margin-bottom: 0.75rem; }
-        .hero p { color: #94a3b8; max-width: 600px; margin: 0 auto 1.5rem; }
-        .container { max-width: 1100px; margin: 2rem auto; padding: 0 1rem; }
-        .section-title { font-size: 1.4rem; margin-bottom: 1.5rem; color: var(--primary); }
-        .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1.5rem; }
+        .hero h1 { font-size: 2rem; margin-bottom: 0.5rem; }
+        .hero p { color: #94a3b8; font-size: 1rem; }
+        .container { max-width: 1150px; margin: 2rem auto; padding: 0 1rem; }
+        .register-box {
+            background: var(--card);
+            padding: 1.5rem;
+            border-radius: 10px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+            margin-bottom: 2rem;
+            border-left: 5px solid var(--accent);
+        }
+        .register-box h2 { margin-bottom: 1rem; font-size: 1.3rem; color: var(--primary); }
+        .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem; align-items: end; }
+        .form-group label { display: block; font-size: 0.9rem; margin-bottom: 0.4rem; font-weight: 600; }
+        .form-group input {
+            width: 100%;
+            padding: 0.65rem;
+            border: 1px solid #cbd5e1;
+            border-radius: 6px;
+            font-size: 0.95rem;
+        }
+        .btn-add {
+            background-color: var(--success);
+            color: white;
+            border: none;
+            padding: 0.7rem 1.2rem;
+            border-radius: 6px;
+            cursor: pointer;
+            font-weight: bold;
+            font-size: 0.95rem;
+        }
+        .btn-add:hover { background-color: #15803d; }
+        .section-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.2rem; }
+        .cart-badge { background: var(--accent); color: white; padding: 0.5rem 1rem; border-radius: 20px; font-weight: bold; }
+        .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 1.5rem; }
         .card {
             background: var(--card);
             border-radius: 10px;
             padding: 1.5rem;
-            box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05);
+            box-shadow: 0 2px 5px rgba(0,0,0,0.05);
             border: 1px solid #e2e8f0;
             display: flex;
             flex-direction: column;
             justify-content: space-between;
         }
-        .card h3 { font-size: 1.15rem; margin-bottom: 0.5rem; }
+        .card h3 { font-size: 1.2rem; margin-bottom: 0.4rem; color: var(--primary); }
         .card p { font-size: 0.9rem; color: #64748b; margin-bottom: 1rem; }
         .price { font-size: 1.25rem; font-weight: bold; color: var(--accent); margin-bottom: 1rem; }
-        .btn {
+        .btn-buy {
             background-color: var(--accent);
             color: white;
             border: none;
@@ -59,10 +90,9 @@
             border-radius: 6px;
             cursor: pointer;
             font-weight: 600;
-            text-align: center;
-            transition: background 0.2s;
+            width: 100%;
         }
-        .btn:hover { background-color: #1d4ed8; }
+        .btn-buy:hover { background-color: #1d4ed8; }
         footer {
             text-align: center;
             padding: 2rem;
@@ -76,28 +106,125 @@
 <body>
 
 <header>
-    <div class="brand">Bini<span>Ecommerce</span></div>
+    <div class="brand">ቢኒ <span>ኢ-ኮሜርስ እና ሱቅ</span></div>
     <nav>
-        <a href="/">Home</a>
-        <a href="#products">Products</a>
-         <a href="https://tibebe-biniai-v6-saas.onrender.com">ጥበብ ቢኒ ኤአይ (Tibeb BiniAI)</a>
-         <a href="/queue">EthioQueue</a>
+        <a href="/">ሱቅ (Shop)</a>
+        <a href="https://tibebe-biniai-v6-saas.onrender.com">ጥበብ ቢኒ ኤአይ (Tibeb BiniAI)</a>
+        <a href="#shop">EthioQueue</a>
     </nav>
 </header>
 
 <section class="hero">
-    <h1>Biniyam Unified Enterprise SaaS</h1>
-    <p>Global E-Commerce, AI Hospital Management (Tibeb BiniAI), and Smart Queue Systems in one unified platform.</p>
+    <h1>ቢኒያም የተዋሃደ የድርጅት ሲስተም (Unified Enterprise SaaS)</h1>
+    <p>የሱቅ እቃዎች መመዝገቢያ፣ ሽያጭ (POS) እና የጥበብ ቢኒ ኤአይ ሆስፒታል ሲስተም በአንድ ላይ።</p>
 </section>
 
-<div class="container" id="products">
-    <h2 class="section-title">Featured Enterprise Solutions & Products</h2>
-    <div class="grid">
+<div class="container" id="shop">
+    <div class="register-box">
+        <h2>➕ አዲስ እቃ ወደ ሱቅ መመዝገቢያ</h2>
+        <div class="form-grid">
+            <div class="form-group">
+                <label>የእቃው ስም</label>
+                <input type="text" id="itemName" placeholder="ለምሳሌ፦ ላፕቶፕ፣ ስልክ፣ መድኃኒት...">
+            </div>
+            <div class="form-group">
+                <label>መግለጫ</label>
+                <input type="text" id="itemDesc" placeholder="አጭር የእቃው መግለጫ">
+            </div>
+            <div class="form-group">
+                <label>ዋጋ (በብር / ETB)</label>
+                <input type="number" id="itemPrice" placeholder="ለምሳሌ፦ 2500">
+            </div>
+            <button class="btn-add" onclick="addProduct()">ወደ ሱቅ መዝግብ</button>
+        </div>
+    </div>
+
+    <div class="section-header">
+        <h2>🛒 በሱቅ ውስጥ ያሉ እቃዎች</h2>
+        <div class="cart-badge">የተሸጠ ብዛት፦ <span id="cartCount">0</span> | ጠቅላላ ሽያጭ፦ <span id="totalSales">0</span> ETB</div>
+    </div>
+
+    <div class="grid" id="productGrid">
         <div class="card">
             <div>
                 <h3>Enterprise Cloud POS</h3>
-                <p>Complete retail and inventory management with instant analytics.</p>
+                <p>የሱቅ ሽያጭ እና የእቃ ክምችት መቆጣጠሪያ ሲስተም</p>
             </div>
             <div>
-                <div class="price">$49.00 / mo</div>
-                <button class="btn" onclick="alert('Added to cart!')">Order Now</button>
+                <div class="price">4,500 ETB</div>
+                <button class="btn-buy" onclick="sellItem('Enterprise Cloud POS', 4500)">ሽጥ / ወደ ቅርጫት አስገባ</button>
+            </div>
+        </div>
+        <div class="card">
+            <div>
+                <h3>Smart Barcode Scanner</h3>
+                <p>ፈጣን የእቃ መለያ እና ባርኮድ አንባቢ መሳሪያ</p>
+            </div>
+            <div>
+                <div class="price">6,800 ETB</div>
+                <button class="btn-buy" onclick="sellItem('Smart Barcode Scanner', 6800)">ሽጥ / ወደ ቅርጫት አስገባ</button>
+            </div>
+        </div>
+        <div class="card">
+            <div>
+                <h3>Tibeb BiniAI Hospital License</h3>
+                <p>የሆስፒታል እና ክሊኒክ ሙሉ አስተዳደር ሲስተም</p>
+            </div>
+            <div>
+                <div class="price">12,000 ETB</div>
+                <button class="btn-buy" onclick="sellItem('Tibeb BiniAI Hospital License', 12000)">ሽጥ / ወደ ቅርጫት አስገባ</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<footer>
+    &copy; 2018 ዓ.ም (2026) ቢኒያም ታችበሌ በቀለ ቴክኖሎጂ — ድሬዳዋ፣ ኢትዮጵያ። መብቱ በህግ የተጠበቀ ነው።
+</footer>
+
+<script>
+    let count = 0;
+    let total = 0;
+
+    function addProduct() {
+        const name = document.getElementById('itemName').value.trim();
+        const desc = document.getElementById('itemDesc').value.trim();
+        const price = parseFloat(document.getElementById('itemPrice').value);
+
+        if (!name || isNaN(price) || price <= 0) {
+            alert('እባክዎ የእቃውን ስም እና ትክክለኛ ዋጋ ያስገቡ!');
+            return;
+        }
+
+        const grid = document.getElementById('productGrid');
+        const card = document.createElement('div');
+        card.className = 'card';
+        card.innerHTML = `
+            <div>
+                <h3>${name}</h3>
+                <p>${desc || 'አዲስ የተመዘገበ የሱቅ እቃ'}</p>
+            </div>
+            <div>
+                <div class="price">${price.toLocaleString()} ETB</div>
+                <button class="btn-buy" onclick="sellItem('${name}', ${price})">ሽጥ / ወደ ቅርጫት አስገባ</button>
+            </div>
+        `;
+        grid.prepend(card);
+
+        document.getElementById('itemName').value = '';
+        document.getElementById('itemDesc').value = '';
+        document.getElementById('itemPrice').value = '';
+        alert(name + ' በተሳካ ሁኔታ ወደ ሱቅ ተመዝግቧል!');
+    }
+
+    function sellItem(name, price) {
+        count++;
+        total += price;
+        document.getElementById('cartCount').innerText = count;
+        document.getElementById('totalSales').innerText = total.toLocaleString();
+        alert(name + ' (' + price.toLocaleString() + ' ETB) ተሽጧል!');
+    }
+</script>
+
+</body>
+</html>
