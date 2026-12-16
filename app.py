@@ -2,8 +2,8 @@ import sqlite3
 from datetime import datetime
 from flask import Flask, render_template, request, redirect, url_for, jsonify
 
-app = Flask(__name__, template_folder='.')
-DB_NAME = 'biniyam_saas.db'
+app = Flask(__name__)
+DB_NAME = 'biniyam_global_v7.db'
 
 def get_db_connection():
     conn = sqlite3.connect(DB_NAME)
