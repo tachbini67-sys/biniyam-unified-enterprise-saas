@@ -1,26 +1,129 @@
-from flask import Blueprint, request, session, redirect, render_template_string
+# ==============================================================================
+# ጥበብ BiniAI (Tibeb BiniAI v6.0) - ባለ 6 ቋንቋ የAI ላብራቶሪ እና የመድኃኒት/ቀጠሮ አስታዋሽ
+# 6ቱም ቋንቋዎች በየራሳቸው ቋንቋ ዓረፍተ ነገር ፈጥረው በጥርት ያለ Neural AI ድምፅ የሚያነቡ
+# ቋንቋዎች: አማርኛ (am), Afaan Oromoo (om), ትግርኛ (ti), Soomaali (so), العربية (ar), English (en)
+# ==============================================================================
+
+import os
+import asyncio
+import tempfile
 from datetime import datetime
+from flask import Blueprint, request, session, redirect, render_template_string, send_file
+
+try:
+    import edge_tts
+except ImportError:
+    edge_tts = None
 
 tibeb_ai_bp = Blueprint("tibeb_ai_bp", __name__)
 tibeb_reminder_bp = Blueprint("tibeb_reminder_bp", __name__)
 
-def init_addon_tables():
-    db = get_db()
-    db.execute("CREATE TABLE IF NOT EXISTS ai_lab_orders (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER DEFAULT 1, mrn TEXT, patient_name TEXT, specialty TEXT, lab_category TEXT, test_name TEXT, result_val TEXT, ref_range TEXT, ai_flag TEXT, created_at TEXT)")
-    db.execute("CREATE TABLE IF NOT EXISTS ai_med_reminders (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER DEFAULT 1, mrn TEXT, patient_name TEXT, phone TEXT, doctor_name TEXT, med_name TEXT, schedule TEXT, duration_days INTEGER DEFAULT 7, patient_msg TEXT, doctor_msg TEXT, status TEXT DEFAULT 'Active', created_at TEXT)")
-    db.execute("CREATE TABLE IF NOT EXISTS ai_appointments (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER DEFAULT 1, mrn TEXT, patient_name TEXT, phone TEXT, doctor_name TEXT, department TEXT, appt_date TEXT, appt_time TEXT, patient_msg TEXT, doctor_msg TEXT, status TEXT DEFAULT 'Scheduled', created_at TEXT)")
-    db.commit()
-    db.close()
-
-init_addon_tables()
+VOICE_MAP = {
+    "am": "am-ET-MekdesNeural",
+    "ti": "am-ET-MekdesNeural",
+    "om": "sw-KE-ZuriNeural",
+    "so": "so-SO-UbaxNeural",
+    "ar": "ar-SA-ZariyahNeural",
+    "en": "en-US-AriaNeural"
+}
 
 LANG_UI = {
-    "am": {"dir": "ltr", "tts": "am-ET", "back": "← ወደ ዳሽቦርድ", "lab_t": "🔬 ጥበብ BiniAI — ባለ 6 ቋንቋ ላብራቶሪ እና 10 ስፔሻሊስቶች", "rem_t": "💊 ጥበብ BiniAI — የመድኃኒት እና የቀጠሮ መልእክት (በድምፅ እና በጽሑፍ)", "speak": "🔊 በድምፅ ስማ", "high": "⚠️ ከመደበኛ በላይ", "ok": "✅ መደበኛ"},
-    "en": {"dir": "ltr", "tts": "en-US", "back": "← Dashboard", "lab_t": "🔬 Tibeb BiniAI — 6-Lang AI Lab & 10 Specialists", "rem_t": "💊 Tibeb BiniAI — Medication & Appointment Voice Alerts", "speak": "🔊 Listen", "high": "⚠️ Abnormal", "ok": "✅ Normal"},
-    "om": {"dir": "ltr", "tts": "om-ET", "back": "← Daashboordii", "lab_t": "🔬 Tibeb BiniAI — Laaboraatoorii AI fi Ispeeshaalistoota 10", "rem_t": "💊 Tibeb BiniAI — Ergaa Qorichaa fi Beellamaa (Sagaleen)", "speak": "🔊 Dhaggeeffadhu", "high": "⚠️ Idilee Ol", "ok": "✅ Idilee"},
-    "ti": {"dir": "ltr", "tts": "ti-ET", "back": "← ዳሽቦርድ", "lab_t": "🔬 ጥበብ BiniAI — ብ6 ቋንቋታት ላብራቶሪን 10 ስፔሻሊስትን", "rem_t": "💊 ጥበብ BiniAI — መዘኻኸሪ መድሓኒትን ቆጸራን (ብድምጺ)", "speak": "🔊 ብድምጺ ስማዕ", "high": "⚠️ ካብ ንቡር ወጻኢ", "ok": "✅ ንቡር"},
-    "so": {"dir": "ltr", "tts": "so-SO", "back": "← Dashboard", "lab_t": "🔬 Tibeb BiniAI — Shaybaarka AI & 10 Takhasus", "rem_t": "💊 Tibeb BiniAI — Xasuusiyaha Daawada & Ballanta", "speak": "🔊 Dhageyso", "high": "⚠️ Aan Caadi Ahayn", "ok": "✅ Caadi"},
-    "ar": {"dir": "rtl", "tts": "ar-SA", "back": "→ لوحة التحكم", "lab_t": "🔬 طيبب BiniAI — المختبر الذكي و 10 تخصصات طبية", "rem_t": "💊 طيبب BiniAI — تنبيهات الأدوية والمواعيد الصوتية", "speak": "🔊 استمع", "high": "⚠️ غير طبيعي", "ok": "✅ طبيعي"}
+    "am": {
+        "dir": "ltr",
+        "title": "ጥበብ BiniAI — ባለ 6 ቋንቋ ላብራቶሪ እና 10 ስፔሻሊስቶች",
+        "rem_title": "ጥበብ BiniAI — የመድኃኒት እና የቀጠሮ AI መልእክት አስተላላፊ",
+        "back": "← ወደ ዳሽቦርድ",
+        "lab_t": "🔬 በAI የሚመራ ላብራቶሪ (10 ስፔሻሊስቶች)",
+        "rem_t": "💊 የመድኃኒት እና የቀጠሮ AI መልእክት",
+        "speak": "🔊 ድምፅ ስማ",
+        "high": "⚠️ ከመደበኛ በላይ",
+        "ok": "✅ መደበኛ",
+        "mrn": "የታካሚ MRN",
+        "pname": "የታካሚ ሙሉ ስም",
+        "res": "ውጤት (ለምሳሌ 185 ወይም Positive)",
+        "ref": "መደበኛ መጠን (70-110)",
+        "btn": "+ በAI ተንትን"
+    },
+    "om": {
+        "dir": "ltr",
+        "title": "Tibeb BiniAI — Laaboraatoorii AI fi Ispeeshaalistoota 10 (Afaan 6)",
+        "rem_title": "Tibeb BiniAI — Hordoffii Qorichaa fi Beellamaa AI",
+        "back": "← Daashboordii",
+        "lab_t": "🔬 Laaboraatoorii AI fi Ispeeshaalistoota 10",
+        "rem_t": "💊 Hordoffii Qorichaa fi Beellamaa",
+        "speak": "🔊 Dhaggeeffadhu",
+        "high": "⚠️ Idilee Ol",
+        "ok": "✅ Idilee",
+        "mrn": "Lakkoofsa MRN",
+        "pname": "Maqaa Dhukkubsataa",
+        "res": "Bu'aa Qorannoo",
+        "ref": "Sadarkaa Idilee",
+        "btn": "+ AI'n Xiinxali"
+    },
+    "ti": {
+        "dir": "ltr",
+        "title": "ጥበብ BiniAI — ብ6 ቋንቋታት ላብራቶሪ 10 ስፔሻሊስትን",
+        "rem_title": "ጥበብ BiniAI — መዘኻኸሪ መድሓኒትን ቆጸራን",
+        "back": "← ዳሽቦርድ",
+        "lab_t": "🔬 ላብራቶሪ AI 10 ስፔሻሊስትን",
+        "rem_t": "💊 ክትትል መድሓኒትን ቆጸራን",
+        "speak": "🔊 ድምጺ ስማዕ",
+        "high": "⚠️ ካብ ንቡር ወጻኢ",
+        "ok": "✅ ንቡር",
+        "mrn": "መለለዪ MRN",
+        "pname": "ምሉእ ስም ሕሙም",
+        "res": "ውጽኢት መርመራ",
+        "ref": "ንቡር መጠን",
+        "btn": "+ ብAI ተንትን"
+    },
+    "so": {
+        "dir": "ltr",
+        "title": "Tibeb BiniAI — Shaybaarka AI & 10 Takhasus (6 Luqadood)",
+        "rem_title": "Tibeb BiniAI — Xasuusiyaha Daawada & Ballanta",
+        "back": "← Dashboard",
+        "lab_t": "🔬 Shaybaarka AI & 10 Takhasus",
+        "rem_t": "💊 Dabagalka Daawada & Ballanta",
+        "speak": "🔊 Dhageyso",
+        "high": "⚠️ Aan Caadi Ahayn",
+        "ok": "✅ Caadi",
+        "mrn": "Aqoonsiga MRN",
+        "pname": "Magaca Bukaanka",
+        "res": "Natiijada Baaritaanka",
+        "ref": "Heerka Caadiga ah",
+        "btn": "+ Ku Falanqee AI"
+    },
+    "ar": {
+        "dir": "rtl",
+        "title": "طيبب BiniAI — المختبر الذكي و 10 تخصصات (6 لغات)",
+        "rem_title": "طيبب BiniAI — تذكير الأدوية والمواعيد الذكي",
+        "back": "→ لوحة التحكم",
+        "lab_t": "🔬 المختبر الذكي و 10 تخصصات طبية",
+        "rem_t": "💊 متابعة الأدوية والمواعيد",
+        "speak": "🔊 استمع",
+        "high": "⚠️ غير طبيعي",
+        "ok": "✅ طبيعي",
+        "mrn": "رقم الملف MRN",
+        "pname": "اسم المريض",
+        "res": "نتيجة الفحص",
+        "ref": "المعدل الطبيعي",
+        "btn": "+ تحليل بالذكاء الاصطناعي"
+    },
+    "en": {
+        "dir": "ltr",
+        "title": "Tibeb BiniAI — 6-Lang AI Lab & 10 Specialists",
+        "rem_title": "Tibeb BiniAI — AI Medication & Appointment Alerts",
+        "back": "← Dashboard",
+        "lab_t": "🔬 AI Lab & 10 Medical Specialists",
+        "rem_t": "💊 AI Medication & Appointment Tracker",
+        "speak": "🔊 Listen",
+        "high": "⚠️ Abnormal",
+        "ok": "✅ Normal",
+        "mrn": "Patient MRN",
+        "pname": "Patient Full Name",
+        "res": "Result Value",
+        "ref": "Reference Range",
+        "btn": "+ Analyze with AI"
+    }
 }
 
 SPECIALTIES = [
@@ -28,222 +131,403 @@ SPECIALTIES = [
     ("2. Internal Medicine (የውስጥ ደዌ)", "10-15 Specialists", "NCD & Drug Interaction AI"),
     ("3. General & Specialized Surgery (ቀዶ ጥገና)", "8-14 Surgeons", "Pre/Post-Op Risk Analytics"),
     ("4. OB/GYN & Pediatrics (እናቶችና ህጻናት)", "10-16 Specialists", "Maternal & Neonatal Growth AI"),
-    ("5. Radiology & Imaging (ራዲዮሎጂ)", "4-6 Radiologists", "AI Medical Image Detection"),
-    ("6. Clinical Pathology & Lab (ፓቶሎጂ እና ላብራቶሪ)", "3-5 Pathologists", "AI Lab Auto-Verification"),
-    ("7. Anesthesiology (ሰመመን)", "5-8 Specialists", "Intraoperative Oxygen/ECG AI"),
-    ("8. Ophthalmology, ENT & Dermatology (ዓይን፣ ጆሮ፣ ቆዳ)", "6-9 Specialists", "Retinal & Skin Screening AI"),
-    ("9. Neurology & Psychiatry (ነርቭ እና አእምሮ)", "4-6 Specialists", "Neuro-Cognitive Assessment AI"),
-    ("10. General Practitioners - GPs (ጠቅላላ ሐኪሞች)", "15-25 Doctors", "AI Symptom & Queue Triage")
+    ("5. Radiology & Imaging (ራዲዮሎጂ)", "4-6 Radiologists", "AI Medical Image Screening"),
+    ("6. Clinical Pathology & Lab (ላብራቶሪ)", "3-5 Pathologists", "AI Lab Auto-Verification"),
+    ("7. Anesthesiology (ሰመመን)", "5-8 Anesthesiologists", "Real-Time Oxygen & ECG AI"),
+    ("8. Ophthalmology, ENT & Dermatology", "6-9 Specialists", "AI Retinal & Skin Screening"),
+    ("9. Neurology & Psychiatry (ነርቭና አእምሮ)", "4-6 Specialists", "Neuro-Cognitive Assessment AI"),
+    ("10. General Practitioners - GPs (OPD)", "15-25 Doctors", "AI Symptom & Queue Routing")
 ]
 
 LAB_TESTS = [
-    "Hematology: CBC (Complete Blood Count)", "Hematology: ESR & PT/INR",
+    "Hematology: CBC (Complete Blood Count)", "Hematology: ESR / PT / INR",
     "Chemistry: LFT (ALT, AST, Bilirubin)", "Chemistry: RFT (Creatinine, Urea)",
     "Chemistry: FBS / RBS / HbA1c", "Chemistry: Lipid Profile & Troponin",
-    "Hormones: Thyroid (TSH, T3, T4)", "Hormones: Beta-hCG, FSH, LH, Vit D",
-    "Microbiology: Blood & Urine Culture", "Microbiology: GeneXpert (TB) & Gram Stain",
-    "Serology: HIV 1/2, HBsAg, Anti-HCV", "Serology: Widal, Weil-Felix, H. Pylori, CRP",
-    "Parasitology: Urinalysis, Stool, Blood Film (Malaria)", "Molecular/Bank: RT-PCR & Blood Group (ABO/Rh)"
+    "Hormones: Thyroid (TSH, Free T3/T4)", "Hormones: Beta-hCG, Vitamin D & B12",
+    "Microbiology: Blood / Urine Culture", "Microbiology: GeneXpert (TB)",
+    "Serology: HIV 1/2, HBsAg, HCV", "Serology: Widal, H. Pylori, CRP",
+    "Parasitology: Urinalysis & Stool", "Parasitology: Blood Film (Malaria)",
+    "Molecular & Blood Bank: PCR & ABO/Rh"
 ]
 
-VOICE_JS = '''
-<script>
-function speakText(text, langCode) {
-    if ('speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-        const u = new SpeechSynthesisUtterance(text);
-        u.lang = langCode;
-        u.rate = 0.95;
-        window.speechSynthesis.speak(u);
-    } else {
-        alert("Browser does not support voice synthesis.");
+def build_spoken_lab_text(lang, patient_name, test_name, result_val, ai_flag):
+    clean_test = test_name.split(":")[-1].strip()
+    is_abn = (ai_flag == "Abnormal")
+    sentences = {
+        "am": (
+            f"ጤና ይስጥልኝ፣ የታካሚ {patient_name} የላብራቶሪ ውጤት። የምርመራው አይነት {clean_test} ሲሆን ውጤቱ {result_val} ነው። "
+            + ("ማሳሰቢያ፣ ውጤቱ ከመደበኛ በላይ ስለሆነ የዶክተር ክትትል ያስፈልገዋል።" if is_abn else "ውጤቱ መደበኛ ነው።")
+        ),
+        "om": (
+            f"Akkam, bu'aa qorannoo laaboraatoorii dhukkubsataa {patient_name}. Gosti qorannoo {clean_test}, bu'aan isaa {result_val} dha. "
+            + ("Hubachiisa, bu'aan kun idilee ol waan ta'eef xiyyeeffannoo doktoraa barbaada." if is_abn else "Bu'aan kun idilee dha.")
+        ),
+        "ti": (
+            f"ሰላም፣ ውጽኢት መርመራ ላብራቶሪ ሕሙም {patient_name}። ዓይነት መርመራ {clean_test}፣ ውጽኢቱ ድማ {result_val} እዩ። "
+            + ("መጠንቀቕታ፣ እዚ ውጽኢት ካብ ንቡር ወጻኢ ስለዝኾነ ቆላሕታ ዶክተር የድልዮ።" if is_abn else "እዚ ውጽኢት ንቡር እዩ።")
+        ),
+        "so": (
+            f"Salaan, natiijada shaybaarka ee bukaanka {patient_name}. Nooca baaritaanku waa {clean_test}, natiijaduna waa {result_val}. "
+            + ("Digniin, natiijadu waa mid aan caadi ahayn oo u baahan la talinta dhakhtarka." if is_abn else "Natiijadu waa mid caadi ah.")
+        ),
+        "ar": (
+            f"مرحباً، نتيجة المختبر للمريض {patient_name}. نوع الفحص هو {clean_test} والنتيجة هي {result_val}. "
+            + ("تنبيه، النتيجة غير طبيعية وتتطلب مراجعة الطبيب فوراً." if is_abn else "النتيجة طبيعية والحمد لله.")
+        ),
+        "en": (
+            f"Hello, laboratory report for patient {patient_name}. Test performed is {clean_test}, and the result is {result_val}. "
+            + ("Alert, this result is abnormal and requires clinical attention." if is_abn else "The result is within normal limits.")
+        )
     }
+    return sentences.get(lang, sentences["am"])
+
+@tibeb_ai_bp.route("/api/speak")
+def speak_neural():
+    text = request.args.get("text", "").strip()
+    lang = request.args.get("lang", "am").strip()
+    if not text:
+        return "No text", 400
+    voice = VOICE_MAP.get(lang, "am-ET-MekdesNeural")
+    if edge_tts:
+        try:
+            tmp = tempfile.NamedTemporaryFile(delete=False, suffix=".mp3")
+            tmp_path = tmp.name
+            tmp.close()
+
+            async def _gen():
+                communicate = edge_tts.Communicate(text, voice)
+                await communicate.save(tmp_path)
+
+            loop = asyncio.new_event_loop()
+            asyncio.set_event_loop(loop)
+            loop.run_until_complete(_gen())
+            loop.close()
+            return send_file(tmp_path, mimetype="audio/mpeg")
+        except Exception as e:
+            return str(e), 500
+    return "edge-tts not installed", 500
+
+VOICE_JS = """
+<audio id="aiPlayer" style="display:none;"></audio>
+<script>
+function speakText(text, lang) {
+    const player = document.getElementById('aiPlayer');
+    const url = '/api/speak?lang=' + encodeURIComponent(lang) + '&text=' + encodeURIComponent(text);
+    player.src = url;
+    player.play().catch(function(err) {
+        if ('speechSynthesis' in window) {
+            window.speechSynthesis.cancel();
+            const u = new SpeechSynthesisUtterance(text);
+            const map = {'am':'am-ET','om':'om-ET','ti':'ti-ET','so':'so-SO','ar':'ar-SA','en':'en-US'};
+            u.lang = map[lang] || 'en-US';
+            window.speechSynthesis.speak(u);
+        }
+    });
 }
 </script>
-'''
+"""
 
-LAB_HTML = '''<!DOCTYPE html>
+AI_HOSPITAL_HTML = """
+<!DOCTYPE html>
 <html lang="{{ lang }}" dir="{{ t['dir'] }}">
-<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>{{ t['lab_t'] }}</title>
-<style>
-body{font-family:'Segoe UI',sans-serif;background:#0b1120;color:#f8fafc;margin:0}
-header{background:#1e293b;padding:14px 22px;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;border-bottom:1px solid #334155;gap:10px}
-.langs a{color:#e2e8f0;text-decoration:none;padding:5px 9px;border-radius:6px;background:#0f172a;border:1px solid #334155;font-size:12px;margin:2px;display:inline-block}
-.langs a.active{background:#0284c7;color:#fff;font-weight:bold}
-.container{max-width:1200px;margin:20px auto;padding:0 18px}
-.panel{background:#1e293b;padding:18px;border-radius:12px;border:1px solid #334155;margin-bottom:20px}
-form.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-bottom:15px}
-input,select{padding:10px;border-radius:6px;border:1px solid #475569;background:#0f172a;color:#fff}
-button{padding:10px 16px;background:#16a34a;color:#fff;border:none;border-radius:6px;cursor:pointer;font-weight:bold}
-table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:9px;border-bottom:1px solid #334155;text-align:start}
-</style>''' + VOICE_JS + '''</head>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ t['title'] }}</title>
+    <style>
+        body { font-family: 'Segoe UI', sans-serif; background: #0b1120; color: #f8fafc; margin: 0; }
+        header { background: #1e293b; padding: 15px 25px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; border-bottom: 1px solid #334155; gap: 10px; }
+        header h1 { margin: 0; font-size: 18px; color: #38bdf8; }
+        .langs a { color: #fff; text-decoration: none; padding: 5px 9px; border-radius: 5px; background: #0f172a; font-size: 12px; margin: 2px; display: inline-block; border: 1px solid #334155; }
+        .langs a.act { background: #0284c7; font-weight: bold; border-color: #38bdf8; }
+        .container { max-width: 1200px; margin: 20px auto; padding: 0 20px; }
+        .panel { background: #1e293b; padding: 20px; border-radius: 12px; border: 1px solid #334155; margin-bottom: 20px; }
+        .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; margin-bottom: 15px; }
+        input, select { padding: 10px; border-radius: 6px; border: 1px solid #475569; background: #0f172a; color: #fff; width: 100%; box-sizing: border-box; }
+        button { padding: 10px 16px; background: #16a34a; color: #fff; border: none; border-radius: 6px; cursor: pointer; font-weight: bold; }
+        table { width: 100%; border-collapse: collapse; font-size: 13px; }
+        th, td { padding: 10px; text-align: start; border-bottom: 1px solid #334155; }
+        th { color: #94a3b8; }
+        .vbtn { background: #0284c7; padding: 5px 10px; font-size: 12px; border-radius: 5px; }
+        .vbtn:hover { background: #0369a1; }
+    </style>
+</head>
 <body>
-<header><h2 style="margin:0;font-size:17px;color:#38bdf8">{{ t['lab_t'] }}</h2>
-<div class="langs">
-{% for code, name in [('am','አማርኛ'),('om','Afaan Oromoo'),('ti','ትግርኛ'),('so','Soomaali'),('ar','العربية'),('en','English')] %}
-<a href="/ai_hospital?lang={{ code }}" class="{{ 'active' if lang==code else '' }}">{{ name }}</a>
-{% endfor %}
-</div><a href="/dashboard" style="background:#475569;color:#fff;padding:7px 12px;border-radius:6px;text-decoration:none;font-size:12px">{{ t['back'] }}</a></header>
-<div class="container">
-<div class="panel">
-<form method="POST" action="/add_ai_lab" class="grid">
-<input type="text" name="mrn" placeholder="MRN (P-101)" required>
-<input type="text" name="patient_name" placeholder="Patient Name" required>
-<select name="specialty">{% for s in specs %}<option value="{{ s[0] }}">{{ s[0] }}</option>{% endfor %}</select>
-<select name="test_name">{% for tst in tests %}<option value="{{ tst }}">{{ tst }}</option>{% endfor %}</select>
-<input type="text" name="result_val" placeholder="Result (e.g. 185 or Positive)" required>
-<input type="text" name="ref_range" placeholder="Ref Range (e.g. 70-110)" required>
-<select name="ai_flag"><option value="Normal">{{ t['ok'] }}</option><option value="Abnormal">{{ t['high'] }}</option></select>
-<button type="submit">+ Analyze with AI</button>
-</form>
-<table><tr><th>MRN</th><th>Patient</th><th>Test</th><th>Result</th><th>Ref</th><th>AI Status</th><th>Voice</th></tr>
-{% for r in records %}
-<tr><td>{{ r['mrn'] }}</td><td>{{ r['patient_name'] }}</td><td><b>{{ r['test_name'] }}</b></td><td>{{ r['result_val'] }}</td><td>{{ r['ref_range'] }}</td>
-<td style="color:{{ '#f87171' if r['ai_flag']=='Abnormal' else '#4ade80' }}">{{ t['high'] if r['ai_flag']=='Abnormal' else t['ok'] }}</td>
-<td><button type="button" style="padding:4px 8px;font-size:11px;background:#0284c7" onclick="speakText('{{ r['patient_name'] }}, {{ r['test_name'] }}, {{ r['result_val'] }}', '{{ t['tts'] }}')">{{ t['speak'] }}</button></td></tr>
-{% endfor %}
-</table></div>
-<div class="panel"><h3 style="margin-top:0;color:#38bdf8">10 International Medical Specialties</h3>
-<table><tr><th>Specialty</th><th>Staffing</th><th>AI Role</th></tr>
-{% for s in specs %}<tr><td><b>{{ s[0] }}</b></td><td style="color:#4ade80">{{ s[1] }}</td><td>{{ s[2] }}</td></tr>{% endfor %}
-</table></div></div></body></html>'''
-
-REM_HTML = '''<!DOCTYPE html>
-<html lang="{{ lang }}" dir="{{ t['dir'] }}">
-<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>{{ t['rem_t'] }}</title>
-<style>
-body{font-family:'Segoe UI',sans-serif;background:#0b1120;color:#f8fafc;margin:0}
-header{background:#1e293b;padding:14px 22px;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;border-bottom:1px solid #334155;gap:10px}
-.langs a{color:#e2e8f0;text-decoration:none;padding:5px 9px;border-radius:6px;background:#0f172a;border:1px solid #334155;font-size:12px;margin:2px;display:inline-block}
-.langs a.active{background:#0284c7;color:#fff;font-weight:bold}
-.container{max-width:1200px;margin:20px auto;padding:0 18px}
-.panel{background:#1e293b;padding:18px;border-radius:12px;border:1px solid #334155;margin-bottom:20px}
-form.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px;margin-bottom:15px}
-input,select{padding:10px;border-radius:6px;border:1px solid #475569;background:#0f172a;color:#fff}
-button{padding:10px 16px;background:#16a34a;color:#fff;border:none;border-radius:6px;cursor:pointer;font-weight:bold}
-table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:9px;border-bottom:1px solid #334155;text-align:start}
-</style>''' + VOICE_JS + '''</head>
-<body>
-<header><h2 style="margin:0;font-size:17px;color:#38bdf8">{{ t['rem_t'] }}</h2>
-<div class="langs">
-{% for code, name in [('am','አማርኛ'),('om','Afaan Oromoo'),('ti','ትግርኛ'),('so','Soomaali'),('ar','العربية'),('en','English')] %}
-<a href="/ai_reminders?lang={{ code }}" class="{{ 'active' if lang==code else '' }}">{{ name }}</a>
-{% endfor %}
-</div><a href="/dashboard" style="background:#475569;color:#fff;padding:7px 12px;border-radius:6px;text-decoration:none;font-size:12px">{{ t['back'] }}</a></header>
-<div class="container">
-<div class="panel"><h3 style="margin-top:0;color:#38bdf8">💊 Medication Adherence & Voice Alert</h3>
-<form method="POST" action="/add_med_reminder" class="grid">
-<input type="text" name="mrn" placeholder="MRN" required>
-<input type="text" name="patient_name" placeholder="Patient Name" required>
-<input type="text" name="phone" placeholder="Phone (09...)" required>
-<input type="text" name="doctor_name" placeholder="Doctor Name" required>
-<input type="text" name="med_name" placeholder="Medicine & Dose" required>
-<input type="text" name="schedule" placeholder="Schedule (Every 8 hrs)" required>
-<button type="submit">+ Send Med Alert</button>
-</form>
-<table><tr><th>Patient</th><th>Medicine</th><th>Patient Message</th><th>Doctor Alert</th><th>Status</th></tr>
-{% for m in meds %}
-<tr><td><b>{{ m['patient_name'] }}</b><br>{{ m['phone'] }}</td><td>{{ m['med_name'] }} ({{ m['schedule'] }})</td>
-<td>{{ m['patient_msg'] }} <br><button type="button" style="padding:4px 8px;font-size:11px;background:#0284c7;margin-top:4px" onclick="speakText('{{ m['patient_msg'] }}', '{{ t['tts'] }}')">{{ t['speak'] }}</button></td>
-<td style="color:#e9d5ff">{{ m['doctor_msg'] }}</td>
-<td>{{ m['status'] }} <a href="/med_status/{{ m['id'] }}/missed" style="color:#f87171;font-size:11px">[Missed!]</a></td></tr>
-{% endfor %}
-</table></div>
-<div class="panel"><h3 style="margin-top:0;color:#38bdf8">📅 Appointment Voice Tracker</h3>
-<form method="POST" action="/add_appt_reminder" class="grid">
-<input type="text" name="mrn" placeholder="MRN" required>
-<input type="text" name="patient_name" placeholder="Patient Name" required>
-<input type="text" name="phone" placeholder="Phone" required>
-<input type="text" name="doctor_name" placeholder="Doctor Name" required>
-<input type="date" name="appt_date" required><input type="time" name="appt_time" required>
-<button type="submit" style="background:#0284c7">+ Notify Appointment</button>
-</form>
-<table><tr><th>Patient</th><th>Date/Time</th><th>Patient Voice Message</th><th>Doctor Notice</th></tr>
-{% for a in appts %}
-<tr><td><b>{{ a['patient_name'] }}</b></td><td>{{ a['appt_date'] }} {{ a['appt_time'] }}</td>
-<td>{{ a['patient_msg'] }} <br><button type="button" style="padding:4px 8px;font-size:11px;background:#0284c7;margin-top:4px" onclick="speakText('{{ a['patient_msg'] }}', '{{ t['tts'] }}')">{{ t['speak'] }}</button></td>
-<td style="color:#e9d5ff">{{ a['doctor_msg'] }}</td></tr>
-{% endfor %}
-</table></div></div></body></html>'''
-
-def build_msg(lang, p, d, med="", sch="", dt="", tm="", appt=False):
-    if not appt:
-        m = {
-            "am": (f"ጤና ይስጥልኝ {p}፣ መድኃኒትዎን {med} {sch} መውሰድዎን አይርሱ።", f"ዶ/ር {d}፦ ለታካሚ {p} {med} ክትትል ተጀምሯል።"),
-            "om": (f"Akkam {p}, qoricha keessan {med} {sch} fudhachuu hin dagatinaa.", f"Dr. {d}: Hordoffiin qoricha {med} dhukkubsataa {p}'f jalqabameera."),
-            "ti": (f"ሰላም {p}፣ መድሓኒትኩም {med} {sch} ምውሳድ ኣይትረስዑ።", f"ዶ/ር {d}፦ ንሕሙም {p} {med} ክትትል ተጀሚሩ ኣሎ።"),
-            "so": (f"Salaan {p}, ha illoobin inaad qaadato daawadaada {med} {sch}.", f"Dr. {d}: Dabagalka daawada {med} ee {p} waa la bilaabay."),
-            "ar": (f"مرحباً {p}، يرجى تذكر تناول دوائك {med} {sch}.", f"د. {d}: تم تفعيل متابعة الدواء {med} للمريض {p}."),
-            "en": (f"Hello {p}, reminder to take your medication {med} {sch}.", f"Dr. {d}: Tracking started for {p} ({med}).")
-        }
-    else:
-        m = {
-            "am": (f"ውድ {p}፣ ከዶ/ር {d} ጋር በ {dt} ሰዓት {tm} ቀጠሮ አለዎት።", f"ዶ/ር {d}፦ ታካሚ {p} በ {dt} {tm} ቀጠሮ አለው።"),
-            "om": (f"Kabajamoo {p}, Dr. {d} waliin gaafa {dt} sa'aatii {tm} beellama qabdu.", f"Dr. {d}: {p} gaafa {dt} {tm} beellama qaba."),
-            "ti": (f"ዝኸበርኩም {p}፣ ምስ ዶ/ር {d} ዕለት {dt} ሰዓት {tm} ቆጸራ ኣለኩም።", f"ዶ/ር {d}፦ ሕሙም {p} ዕለት {dt} {tm} ቆጸራ ኣለዎ።"),
-            "so": (f"Mudane {p}, waxaad ballan la leedahay Dr. {d} {dt} saacadda {tm}.", f"Dr. {d}: Bukaanka {p} ballan {dt} {tm}."),
-            "ar": (f"عزيزي {p}، لديك موعد مع د. {d} بتاريخ {dt} الساعة {tm}.", f"د. {d}: موعد المريض {p} بتاريخ {dt} {tm}."),
-            "en": (f"Dear {p}, you have an appointment with Dr. {d} on {dt} at {tm}.", f"Dr. {d}: Patient {p} scheduled on {dt} at {tm}.")
-        }
-    return m.get(lang, m["am"])
+    <header>
+        <h1>{{ t['title'] }}</h1>
+        <div class="langs">
+            <a href="/ai_hospital?lang=am" class="{{ 'act' if lang=='am' else '' }}">አማርኛ</a>
+            <a href="/ai_hospital?lang=om" class="{{ 'act' if lang=='om' else '' }}">Afaan Oromoo</a>
+            <a href="/ai_hospital?lang=ti" class="{{ 'act' if lang=='ti' else '' }}">ትግርኛ</a>
+            <a href="/ai_hospital?lang=so" class="{{ 'act' if lang=='so' else '' }}">Soomaali</a>
+            <a href="/ai_hospital?lang=ar" class="{{ 'act' if lang=='ar' else '' }}">العربية</a>
+            <a href="/ai_hospital?lang=en" class="{{ 'act' if lang=='en' else '' }}">English</a>
+            <a href="/dashboard" style="background:#475569;">{{ t['back'] }}</a>
+        </div>
+    </header>
+    <div class="container">
+        <div class="panel">
+            <h2>{{ t['lab_t'] }}</h2>
+            <form method="POST" action="/add_ai_lab" class="grid">
+                <input type="text" name="mrn" placeholder="{{ t['mrn'] }} (P-101)" required>
+                <input type="text" name="patient_name" placeholder="{{ t['pname'] }}" required>
+                <select name="specialty">{% for s in specs %}<option>{{ s[0] }}</option>{% endfor %}</select>
+                <select name="test_name">{% for tst in tests %}<option>{{ tst }}</option>{% endfor %}</select>
+                <input type="text" name="result_val" placeholder="{{ t['res'] }}" required>
+                <input type="text" name="ref_range" placeholder="{{ t['ref'] }}" required>
+                <select name="ai_flag"><option value="Normal">{{ t['ok'] }}</option><option value="Abnormal">{{ t['high'] }}</option></select>
+                <button type="submit">{{ t['btn'] }}</button>
+            </form>
+            <table>
+                <tr><th>MRN</th><th>Patient</th><th>Test</th><th>Result</th><th>Ref</th><th>AI Status</th><th>Voice ({{ lang.upper() }})</th></tr>
+                {% for r in records %}
+                <tr>
+                    <td>{{ r['mrn'] }}</td><td>{{ r['patient_name'] }}</td><td>{{ r['test_name'] }}</td>
+                    <td>{{ r['result_val'] }}</td><td>{{ r['ref_range'] }}</td>
+                    <td style="color:{{ '#f87171' if r['ai_flag']=='Abnormal' else '#4ade80' }};font-weight:bold;">
+                        {{ t['high'] if r['ai_flag']=='Abnormal' else t['ok'] }}
+                    </td>
+                    <td>
+                        <button type="button" class="vbtn" data-msg="{{ r['spoken_msg'] }}" onclick="speakText(this.dataset.msg, '{{ lang }}')">{{ t['speak'] }}</button>
+                    </td>
+                </tr>
+                {% endfor %}
+            </table>
+        </div>
+        <div class="panel">
+            <h2>10 International Medical Specialties</h2>
+            <table>
+                <tr><th>Specialty</th><th>Staffing</th><th>AI Role</th></tr>
+                {% for s in specs %}<tr><td><strong>{{ s[0] }}</strong></td><td style="color:#4ade80;">{{ s[1] }}</td><td>{{ s[2] }}</td></tr>{% endfor %}
+            </table>
+        </div>
+    </div>
+    """ + VOICE_JS + """
+</body>
+</html>
+"""
 
 @tibeb_ai_bp.route("/ai_hospital")
-def ai_hospital():
-    if "user" not in session: return redirect("/")
-    lang = request.args.get("lang") or session.get("lang", "am")
-    if lang not in LANG_UI: lang = "am"
-    session["lang"] = lang
-    db = get_db()
-    recs = db.execute("SELECT * FROM ai_lab_orders WHERE tenant_id = ? ORDER BY id DESC LIMIT 25", (session.get("tenant_id", 1),)).fetchall()
-    db.close()
-    return render_template_string(LAB_HTML, t=LANG_UI[lang], lang=lang, specs=SPECIALTIES, tests=LAB_TESTS, records=recs)
-
-@tibeb_ai_bp.route("/add_ai_lab", methods=["POST"])
-def add_ai_lab():
-    if "user" not in session: return redirect("/")
-    val = request.form.get("result_val", "").strip()
-    flag = "Abnormal" if any(k in val.lower() for k in ["positive", "reactive", "high"]) else request.form.get("ai_flag", "Normal")
-    db = get_db()
-    db.execute("INSERT INTO ai_lab_orders (tenant_id, mrn, patient_name, specialty, test_name, result_val, ref_range, ai_flag, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-               (session.get("tenant_id", 1), request.form.get("mrn"), request.form.get("patient_name"), request.form.get("specialty"), request.form.get("test_name"), val, request.form.get("ref_range"), flag, datetime.now().strftime("%Y-%m-%d %H:%M")))
-    db.commit()
-    db.close()
-    return redirect("/ai_hospital")
-
-@tibeb_reminder_bp.route("/ai_reminders")
-def ai_reminders():
+def ai_hospital_page():
     if "user" not in session: return redirect("/")
     lang = request.args.get("lang") or session.get("lang", "am")
     if lang not in LANG_UI: lang = "am"
     session["lang"] = lang
     tid = session.get("tenant_id", 1)
+    from app import get_db
     db = get_db()
-    meds = db.execute("SELECT * FROM ai_med_reminders WHERE tenant_id = ? ORDER BY id DESC LIMIT 20", (tid,)).fetchall()
-    appts = db.execute("SELECT * FROM ai_appointments WHERE tenant_id = ? ORDER BY id DESC LIMIT 20", (tid,)).fetchall()
+    raw_records = db.execute("SELECT * FROM ai_lab_orders WHERE tenant_id = ? ORDER BY id DESC LIMIT 25", (tid,)).fetchall()
     db.close()
-    return render_template_string(REM_HTML, t=LANG_UI[lang], lang=lang, meds=meds, appts=appts)
+
+    records = []
+    for r in raw_records:
+        item = dict(r)
+        item["spoken_msg"] = build_spoken_lab_text(lang, r["patient_name"], r["test_name"], r["result_val"], r["ai_flag"])
+        records.append(item)
+
+    return render_template_string(AI_HOSPITAL_HTML, t=LANG_UI[lang], lang=lang, specs=SPECIALTIES, tests=LAB_TESTS, records=records)
+
+@tibeb_ai_bp.route("/add_ai_lab", methods=["POST"])
+def add_ai_lab():
+    if "user" not in session: return redirect("/")
+    tid = session.get("tenant_id", 1)
+    res = request.form.get("result_val", "").strip()
+    flag = "Abnormal" if any(k in res.lower() for k in ["positive", "reactive", "high", "critical"]) else request.form.get("ai_flag", "Normal")
+    from app import get_db, log_action
+    db = get_db()
+    db.execute(
+        "INSERT INTO ai_lab_orders (tenant_id, mrn, patient_name, specialty, lab_category, test_name, result_val, ref_range, ai_flag, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+        (tid, request.form.get("mrn"), request.form.get("patient_name"), request.form.get("specialty"), "General", request.form.get("test_name"), res, request.form.get("ref_range"), flag, datetime.now().strftime("%Y-%m-%d %H:%M"))
+    )
+    db.commit()
+    db.close()
+    log_action(session["user"], f"AI Lab: {request.form.get('test_name')}", tid)
+    return redirect("/ai_hospital")
+
+def gen_msgs(lang, p, d, med, sch, dt="", tm="", appt=False):
+    if not appt:
+        m = {
+            "am": (f"ጤና ይስጥልኝ {p}፣ መድኃኒትዎን ({med}) {sch} መውሰድዎን አይርሱ። — ጥበብ BiniAI", f"ዶ/ር {d}፦ ለታካሚ {p} የታዘዘው {med} ({sch}) ክትትል ተጀምሯል።"),
+            "om": (f"Akkam {p}, qoricha keessan ({med}) {sch} fudhachuu hin dagatinaa. — Tibeb BiniAI", f"Dr. {d}: Hordoffiin qoricha {med} ({sch}) dhukkubsataa {p}'f jalqabameera."),
+            "ti": (f"ሰላም {p}፣ መድሓኒትኩም ({med}) {sch} ምውሳድ ኣይትረስዑ። — ጥበብ BiniAI", f"ዶ/ር {d}፦ ንሕሙም {p} ዝተኣዘዘ {med} ({sch}) ክትትል ተጀሚሩ ኣሎ።"),
+            "so": (f"Salaan {p}, ha illoobin inaad qaadato daawadaada ({med}) {sch}. — Tibeb BiniAI", f"Dr. {d}: Dabagalka daawada {med} ee bukaanka {p} waa la bilaabay."),
+            "ar": (f"مرحباً {p}، يرجى تذكر تناول دوائك ({med}) {sch}. — طيبب BiniAI", f"د. {d}: تم تفعيل متابعة الدواء {med} للمريض {p}."),
+            "en": (f"Hello {p}, reminder to take your medication ({med}) {sch}. — Tibeb BiniAI", f"Dr. {d}: Adherence tracking started for {p} ({med}).")
+        }
+    else:
+        m = {
+            "am": (f"ውድ {p}፣ ከዶ/ር {d} ጋር በ {dt} ከሰዓት {tm} የህክምና ቀጠሮ አለዎት። — ጥበብ BiniAI", f"ዶ/ር {d}፦ ታካሚ {p} በ {dt} በ {tm} ቀጠሮ ተይዞለታል።"),
+            "om": (f"Kabajamoo {p}, Dr. {d} waliin gaafa {dt} sa'aatii {tm} beellama qabdu. — Tibeb BiniAI", f"Dr. {d}: Dhukkubsataan {p} gaafa {dt} sa'aatii {tm} beellama qaba."),
+            "ti": (f"ዝኸበርኩም {p}፣ ምስ ዶ/ር {d} ዕለት {dt} ሰዓት {tm} ቆጸራ ኣለኩም። — ጥበብ BiniAI", f"ዶ/ር {d}፦ ሕሙም {p} ዕለት {dt} ሰዓት {tm} ቆጸራ ተታሒዙሉ ኣሎ።"),
+            "so": (f"Mudane {p}, waxaad ballan la leedahay Dr. {d} taariikhda {dt} saacadda {tm}.", f"Dr. {d}: Bukaanka {p} wuxuu ballan leeyahay {dt} saacadda {tm}."),
+            "ar": (f"عزيزي {p}، لديك موعد طبي مع د. {d} بتاريخ {dt} الساعة {tm}.", f"د. {d}: موعد للمريض {p} بتاريخ {dt} الساعة {tm}."),
+            "en": (f"Dear {p}, you have an appointment with Dr. {d} on {dt} at {tm}.", f"Dr. {d}: Appointment scheduled for {p} on {dt} at {tm}.")
+        }
+    return m.get(lang, m["am"])
+
+REMINDER_HTML = """
+<!DOCTYPE html>
+<html lang="{{ lang }}" dir="{{ t['dir'] }}">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ t['rem_title'] }}</title>
+    <style>
+        body { font-family: 'Segoe UI', sans-serif; background: #0b1120; color: #f8fafc; margin: 0; }
+        header { background: #1e293b; padding: 15px 25px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; border-bottom: 1px solid #334155; gap: 10px; }
+        header h1 { margin: 0; font-size: 18px; color: #38bdf8; }
+        .langs a { color: #fff; text-decoration: none; padding: 5px 9px; border-radius: 5px; background: #0f172a; font-size: 12px; margin: 2px; display: inline-block; border: 1px solid #334155; }
+        .langs a.act { background: #0284c7; font-weight: bold; }
+        .container { max-width: 1200px; margin: 20px auto; padding: 0 20px; }
+        .panel { background: #1e293b; padding: 20px; border-radius: 12px; border: 1px solid #334155; margin-bottom: 20px; }
+        .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; margin-bottom: 15px; }
+        input, select { padding: 10px; border-radius: 6px; border: 1px solid #475569; background: #0f172a; color: #fff; width: 100%; box-sizing: border-box; }
+        button { padding: 10px 16px; background: #16a34a; color: #fff; border: none; border-radius: 6px; cursor: pointer; font-weight: bold; }
+        table { width: 100%; border-collapse: collapse; font-size: 13px; }
+        th, td { padding: 10px; text-align: start; border-bottom: 1px solid #334155; }
+        .vbtn { background: #0284c7; padding: 4px 8px; font-size: 11px; border-radius: 4px; margin-top: 4px; }
+        .sm { padding: 4px 8px; border-radius: 4px; text-decoration: none; font-size: 11px; color: #fff; display: inline-block; }
+    </style>
+</head>
+<body>
+    <header>
+        <h1>{{ t['rem_title'] }}</h1>
+        <div class="langs">
+            <a href="/ai_reminders?lang=am" class="{{ 'act' if lang=='am' else '' }}">አማርኛ</a>
+            <a href="/ai_reminders?lang=om" class="{{ 'act' if lang=='om' else '' }}">Afaan Oromoo</a>
+            <a href="/ai_reminders?lang=ti" class="{{ 'act' if lang=='ti' else '' }}">ትግርኛ</a>
+            <a href="/ai_reminders?lang=so" class="{{ 'act' if lang=='so' else '' }}">Soomaali</a>
+            <a href="/ai_reminders?lang=ar" class="{{ 'act' if lang=='ar' else '' }}">العربية</a>
+            <a href="/ai_reminders?lang=en" class="{{ 'act' if lang=='en' else '' }}">English</a>
+            <a href="/dashboard" style="background:#475569;">{{ t['back'] }}</a>
+        </div>
+    </header>
+    <div class="container">
+        <div class="panel">
+            <h2>💊 Medication Adherence & Voice Alert</h2>
+            <form method="POST" action="/add_med_reminder" class="grid">
+                <input type="text" name="mrn" placeholder="MRN" required>
+                <input type="text" name="patient_name" placeholder="Patient Name" required>
+                <input type="text" name="phone" placeholder="Phone (09...)" required>
+                <input type="text" name="doctor_name" placeholder="Doctor Name" required>
+                <input type="text" name="med_name" placeholder="Medication (e.g. Amoxicillin 500mg)" required>
+                <input type="text" name="schedule" placeholder="Schedule (በየ8 ሰዓቱ)" required>
+                <input type="number" name="duration_days" value="7" required>
+                <button type="submit">+ Save & Notify</button>
+            </form>
+            <table>
+                <tr><th>Patient</th><th>Medication</th><th>Patient Message ({{ lang.upper() }})</th><th>Doctor Alert</th><th>Action</th></tr>
+                {% for m in meds %}
+                <tr>
+                    <td>{{ m['mrn'] }} - {{ m['patient_name'] }}</td>
+                    <td>{{ m['med_name'] }} ({{ m['schedule'] }})</td>
+                    <td>
+                        {{ m['dyn_p_msg'] }}<br>
+                        <button type="button" class="vbtn" data-msg="{{ m['dyn_p_msg'] }}" onclick="speakText(this.dataset.msg, '{{ lang }}')">{{ t['speak'] }}</button>
+                    </td>
+                    <td>{{ m['dyn_d_msg'] }}</td>
+                    <td>
+                        <div style="font-weight:bold;color:{{ '#f87171' if 'Missed' in m['status'] else '#4ade80' }};">{{ m['status'] }}</div>
+                        <a href="/med_status/{{ m['id'] }}/taken" class="sm" style="background:#059669;">✓ Taken</a>
+                        <a href="/med_status/{{ m['id'] }}/missed" class="sm" style="background:#dc2626;">⚠️ Missed</a>
+                    </td>
+                </tr>
+                {% endfor %}
+            </table>
+        </div>
+        <div class="panel">
+            <h2>📅 Appointment Tracker & Voice Alert</h2>
+            <form method="POST" action="/add_appt_reminder" class="grid">
+                <input type="text" name="mrn" placeholder="MRN" required>
+                <input type="text" name="patient_name" placeholder="Patient Name" required>
+                <input type="text" name="phone" placeholder="Phone" required>
+                <input type="text" name="doctor_name" placeholder="Doctor Name" required>
+                <select name="department"><option>OPD / Internal Medicine</option><option>MCH / Pediatrics</option><option>Surgery</option></select>
+                <input type="date" name="appt_date" required>
+                <input type="time" name="appt_time" required>
+                <button type="submit" style="background:#0284c7;">+ Schedule Appointment</button>
+            </form>
+            <table>
+                <tr><th>Patient</th><th>Date & Time</th><th>Patient Message ({{ lang.upper() }})</th><th>Doctor Alert</th></tr>
+                {% for a in appts %}
+                <tr>
+                    <td>{{ a['mrn'] }} - {{ a['patient_name'] }}</td>
+                    <td>{{ a['appt_date'] }} @ {{ a['appt_time'] }}</td>
+                    <td>
+                        {{ a['dyn_p_msg'] }}<br>
+                        <button type="button" class="vbtn" data-msg="{{ a['dyn_p_msg'] }}" onclick="speakText(this.dataset.msg, '{{ lang }}')">{{ t['speak'] }}</button>
+                    </td>
+                    <td>{{ a['dyn_d_msg'] }}</td>
+                </tr>
+                {% endfor %}
+            </table>
+        </div>
+    </div>
+    """ + VOICE_JS + """
+</body>
+</html>
+"""
+
+@tibeb_reminder_bp.route("/ai_reminders")
+def ai_reminders_page():
+    if "user" not in session: return redirect("/")
+    lang = request.args.get("lang") or session.get("lang", "am")
+    if lang not in LANG_UI: lang = "am"
+    session["lang"] = lang
+    tid = session.get("tenant_id", 1)
+    from app import get_db
+    db = get_db()
+    raw_meds = db.execute("SELECT * FROM ai_med_reminders WHERE tenant_id = ? ORDER BY id DESC LIMIT 20", (tid,)).fetchall()
+    raw_appts = db.execute("SELECT * FROM ai_appointments WHERE tenant_id = ? ORDER BY id DESC LIMIT 20", (tid,)).fetchall()
+    db.close()
+
+    meds = []
+    for m in raw_meds:
+        item = dict(m)
+        p_msg, d_msg = gen_msgs(lang, m["patient_name"], m["doctor_name"], m["med_name"], m["schedule"], appt=False)
+        item["dyn_p_msg"] = p_msg
+        item["dyn_d_msg"] = d_msg
+        meds.append(item)
+
+    appts = []
+    for a in raw_appts:
+        item = dict(a)
+        p_msg, d_msg = gen_msgs(lang, a["patient_name"], a["doctor_name"], "", "", a["appt_date"], a["appt_time"], appt=True)
+        item["dyn_p_msg"] = p_msg
+        item["dyn_d_msg"] = d_msg
+        appts.append(item)
+
+    return render_template_string(REMINDER_HTML, t=LANG_UI[lang], lang=lang, meds=meds, appts=appts)
 
 @tibeb_reminder_bp.route("/add_med_reminder", methods=["POST"])
 def add_med_reminder():
     if "user" not in session: return redirect("/")
+    tid = session.get("tenant_id", 1)
     lang = session.get("lang", "am")
     p, d, med, sch = request.form.get("patient_name"), request.form.get("doctor_name"), request.form.get("med_name"), request.form.get("schedule")
-    pm, dm = build_msg(lang, p, d, med, sch)
+    pm, dm = gen_msgs(lang, p, d, med, sch, appt=False)
+    from app import get_db, log_action
     db = get_db()
-    db.execute("INSERT INTO ai_med_reminders (tenant_id, mrn, patient_name, phone, doctor_name, med_name, schedule, patient_msg, doctor_msg, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-               (session.get("tenant_id", 1), request.form.get("mrn"), p, request.form.get("phone"), d, med, sch, pm, dm, "Active", datetime.now().strftime("%Y-%m-%d %H:%M")))
+    db.execute(
+        "INSERT INTO ai_med_reminders (tenant_id, mrn, patient_name, phone, doctor_name, med_name, schedule, duration_days, patient_msg, doctor_msg, status, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+        (tid, request.form.get("mrn"), p, request.form.get("phone"), d, med, sch, int(request.form.get("duration_days", 7)), pm, dm, "Active (Notified)", datetime.now().strftime("%Y-%m-%d %H:%M"))
+    )
     db.commit()
     db.close()
+    log_action(session["user"], f"Med Reminder: {med}", tid)
     return redirect("/ai_reminders")
 
-@tibeb_reminder_bp.route("/med_status/<int:mid>/<state>")
-def med_status(mid, state):
+@tibeb_reminder_bp.route("/med_status/<int:mid>/<string:st>")
+def update_med_status(mid, st):
     if "user" not in session: return redirect("/")
+    tid = session.get("tenant_id", 1)
+    from app import get_db
     db = get_db()
-    r = db.execute("SELECT * FROM ai_med_reminders WHERE id = ?", (mid,)).fetchone()
-    if r and state == "missed":
-        alert = f"⚠️ አስቸኳይ ለዶ/ር {r['doctor_name']}፦ ታካሚ {r['patient_name']} ({r['phone']}) {r['med_name']} አልወሰደም!"
-        db.execute("UPDATE ai_med_reminders SET status = 'Missed!', doctor_msg = ? WHERE id = ?", (alert, mid))
+    r = db.execute("SELECT * FROM ai_med_reminders WHERE id = ? AND tenant_id = ?", (mid, tid)).fetchone()
+    if r:
+        status = "Taken (ተወስዷል)" if st == "taken" else "Missed Dose (Alert Sent)"
+        alert = f"✓ ዶ/ር {r['doctor_name']}፦ {r['patient_name']} መድኃኒቱን ወስዷል።" if st == "taken" else f"⚠️ አስቸኳይ ለዶ/ር {r['doctor_name']}፦ {r['patient_name']} ({r['phone']}) መድኃኒቱን አልወሰደም!"
+        db.execute("UPDATE ai_med_reminders SET status = ?, doctor_msg = ? WHERE id = ?", (status, alert, mid))
         db.commit()
     db.close()
     return redirect("/ai_reminders")
@@ -251,12 +535,17 @@ def med_status(mid, state):
 @tibeb_reminder_bp.route("/add_appt_reminder", methods=["POST"])
 def add_appt_reminder():
     if "user" not in session: return redirect("/")
+    tid = session.get("tenant_id", 1)
     lang = session.get("lang", "am")
     p, d, dt, tm = request.form.get("patient_name"), request.form.get("doctor_name"), request.form.get("appt_date"), request.form.get("appt_time")
-    pm, dm = build_msg(lang, p, d, dt=dt, tm=tm, appt=True)
+    pm, dm = gen_msgs(lang, p, d, "", "", dt, tm, appt=True)
+    from app import get_db, log_action
     db = get_db()
-    db.execute("INSERT INTO ai_appointments (tenant_id, mrn, patient_name, phone, doctor_name, appt_date, appt_time, patient_msg, doctor_msg, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-               (session.get("tenant_id", 1), request.form.get("mrn"), p, request.form.get("phone"), d, dt, tm, pm, dm, "Scheduled", datetime.now().strftime("%Y-%m-%d %H:%M")))
+    db.execute(
+        "INSERT INTO ai_appointments (tenant_id, mrn, patient_name, phone, doctor_name, department, appt_date, appt_time, patient_msg, doctor_msg, status, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+        (tid, request.form.get("mrn"), p, request.form.get("phone"), d, request.form.get("department"), dt, tm, pm, dm, "Scheduled (Notified)", datetime.now().strftime("%Y-%m-%d %H:%M"))
+    )
     db.commit()
     db.close()
+    log_action(session["user"], f"Appt Reminder: {p}", tid)
     return redirect("/ai_reminders")
