@@ -1,30 +1,21 @@
 # ==============================================================================
 # ጥበብ BiniAI (Tibeb BiniAI v6.0) - ባለ 6 ቋንቋ የAI ላብራቶሪ እና የመድኃኒት/ቀጠሮ አስታዋሽ
+# በGoogle Natural Multi-Language Voice (gTTS) 6ቱም ቋንቋዎች ጥርት ብለው እንዲነበቡ የተዘጋጀ
 # ==============================================================================
 
 import os
-import asyncio
-import tempfile
+import io
 import traceback
 from datetime import datetime
 from flask import Blueprint, request, session, redirect, render_template_string, send_file
 
 try:
-    import edge_tts
+    from gtts import gTTS
 except ImportError:
-    edge_tts = None
+    gTTS = None
 
 tibeb_ai_bp = Blueprint("tibeb_ai_bp", __name__)
 tibeb_reminder_bp = Blueprint("tibeb_reminder_bp", __name__)
-
-VOICE_MAP = {
-    "am": "am-ET-MekdesNeural",
-    "ti": "am-ET-MekdesNeural",
-    "om": "sw-KE-ZuriNeural",
-    "so": "so-SO-UbaxNeural",
-    "ar": "ar-SA-ZariyahNeural",
-    "en": "en-US-AriaNeural"
-}
 
 LANG_UI = {
     "am": {
@@ -193,27 +184,28 @@ def build_spoken_lab_text(lang, patient_name, test_name, result_val, ai_flag):
     return sentences.get(lang, sentences["am"])
 
 @tibeb_ai_bp.route("/api/speak")
-def speak_neural():
+def speak_natural():
     text = request.args.get("text", "").strip()
     lang = request.args.get("lang", "am").strip()
     if not text:
         return "No text", 400
-    voice = VOICE_MAP.get(lang, "am-ET-MekdesNeural")
-    if edge_tts:
+    if not gTTS:
+        return "gTTS not installed", 500
+    try:
+        mp3_fp = io.BytesIO()
+        tts = gTTS(text=text, lang=lang, slow=False)
+        tts.write_to_fp(mp3_fp)
+        mp3_fp.seek(0)
+        return send_file(mp3_fp, mimetype="audio/mpeg")
+    except Exception:
         try:
-            tmp = tempfile.NamedTemporaryFile(delete=False, suffix=".mp3")
-            tmp_path = tmp.name
-            tmp.close()
-
-            async def _gen():
-                communicate = edge_tts.Communicate(text, voice)
-                await communicate.save(tmp_path)
-
-            asyncio.run(_gen())
-            return send_file(tmp_path, mimetype="audio/mpeg")
+            mp3_fp = io.BytesIO()
+            tts = gTTS(text=text, lang="en", slow=False)
+            tts.write_to_fp(mp3_fp)
+            mp3_fp.seek(0)
+            return send_file(mp3_fp, mimetype="audio/mpeg")
         except Exception as e:
             return str(e), 500
-    return "edge-tts not installed", 500
 
 VOICE_JS = """
 <audio id="aiPlayer" style="display:none;"></audio>
@@ -223,13 +215,7 @@ function speakText(text, lang) {
     const url = '/api/speak?lang=' + encodeURIComponent(lang) + '&text=' + encodeURIComponent(text);
     player.src = url;
     player.play().catch(function(err) {
-        if ('speechSynthesis' in window) {
-            window.speechSynthesis.cancel();
-            const u = new SpeechSynthesisUtterance(text);
-            const map = {'am':'am-ET','om':'om-ET','ti':'ti-ET','so':'so-SO','ar':'ar-SA','en':'en-US'};
-            u.lang = map[lang] || 'en-US';
-            window.speechSynthesis.speak(u);
-        }
+        alert("ድምፁን ለማጫወት እባክዎ ገጹን አንዴ ጠቅ ያድርጉ (Click anywhere on page first).");
     });
 }
 </script>
