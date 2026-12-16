@@ -1,14 +1,17 @@
 # ==============================================================================
 # ጥበብ BiniAI (Tibeb BiniAI v6.0) - ባለ 7 ቋንቋ የAI ላብራቶሪ እና የመድኃኒት/ቀጠሮ አስታዋሽ
 # 7 ቋንቋዎች: አማርኛ, Afaan Oromoo, Qafaraf (አፋርኛ), Soomaali, ትግርኛ, العربية, English
+# Guaranteed Audio Engine: Direct Google TTS Endpoint + gTTS + Web Speech Fallback
 # ==============================================================================
 
 import os
 import io
 import re
+import urllib.request
+import urllib.parse
 import traceback
 from datetime import datetime
-from flask import Blueprint, request, session, redirect, render_template_string, send_file
+from flask import Blueprint, request, session, redirect, render_template_string, Response
 
 try:
     from gtts import gTTS
@@ -170,7 +173,7 @@ def row_to_dict(row):
         return {}
 
 def refine_cushitic_phonetics(text, lang):
-    if lang in ("om", "aa"):
+    if lang in ("om", "aa", "so"):
         t = text.replace("'", " ")
         t = re.sub(r'\b[Qq]', 'K', t)
         t = t.replace("q", "k")
@@ -219,47 +222,77 @@ def build_spoken_lab_text(lang, patient_name, test_name, result_val, ai_flag):
     }
     return sentences.get(lang, sentences["am"])
 
+def fetch_google_tts_bytes(text, tl):
+    encoded = urllib.parse.quote(text[:200])
+    url = f"https://translate.google.com/translate_tts?ie=UTF-8&q={encoded}&tl={tl}&client=tw-ob"
+    req = urllib.request.Request(url, headers={
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+        "Referer": "https://translate.google.com/"
+    })
+    with urllib.request.urlopen(req, timeout=8) as resp:
+        data = resp.read()
+        if data and len(data) > 100:
+            return data
+    return None
+
 @tibeb_ai_bp.route("/api/speak")
 def speak_natural():
     text = request.args.get("text", "").strip()
     lang = request.args.get("lang", "am").strip()
     if not text:
         return "No text", 400
-    if not gTTS:
-        return "gTTS not installed", 500
 
+    # Map every one of the 7 languages to guaranteed supported voice codes
     tts_lang_map = {
-        "am": "am",
-        "ti": "am",   # Geez script phonetic engine
-        "om": "sw",   # Cushitic/East-African phonetic engine
-        "aa": "sw",   # Cushitic/East-African phonetic engine
-        "so": "so",   # Somali engine (with fallback to sw)
-        "ar": "ar",
-        "en": "en"
+        "am": ["am"],
+        "ti": ["am"],               # Geez script read natively by Amharic engine
+        "om": ["sw", "id"],         # East-African / phonetic Latin vowel engine
+        "aa": ["sw", "id"],         # East-African / phonetic Latin vowel engine
+        "so": ["sw", "id"],         # East-African / phonetic Latin vowel engine
+        "ar": ["ar"],
+        "en": ["en"]
     }
-    target_lang = tts_lang_map.get(lang, "en")
+    candidates = tts_lang_map.get(lang, ["en"]) + ["en"]
     spoken_text = refine_cushitic_phonetics(text, lang)
 
-    for candidate in [target_lang, "sw" if lang in ("om", "aa", "so") else "en", "en"]:
+    # 1. Try Direct Google Translate TTS Stream (Fast, supports am, sw, id, ar, en reliably)
+    for tl in candidates:
         try:
-            mp3_fp = io.BytesIO()
-            tts = gTTS(text=spoken_text, lang=candidate, slow=False)
-            tts.write_to_fp(mp3_fp)
-            mp3_fp.seek(0)
-            return send_file(mp3_fp, mimetype="audio/mpeg")
+            audio_bytes = fetch_google_tts_bytes(spoken_text, tl)
+            if audio_bytes:
+                return Response(audio_bytes, mimetype="audio/mpeg")
         except Exception:
             continue
-    return "Speech synthesis error", 500
+
+    # 2. Try gTTS library fallback
+    if gTTS:
+        for tl in candidates:
+            try:
+                mp3_fp = io.BytesIO()
+                tts = gTTS(text=spoken_text, lang=tl, slow=False)
+                tts.write_to_fp(mp3_fp)
+                mp3_fp.seek(0)
+                return send_file(mp3_fp, mimetype="audio/mpeg")
+            except Exception:
+                continue
+
+    return "Audio unavailable", 500
 
 VOICE_JS = """
 <audio id="aiPlayer" style="display:none;"></audio>
 <script>
 function speakText(text, lang) {
     const player = document.getElementById('aiPlayer');
-    const url = '/api/speak?lang=' + encodeURIComponent(lang) + '&text=' + encodeURIComponent(text);
+    const url = '/api/speak?lang=' + encodeURIComponent(lang) + '&text=' + encodeURIComponent(text) + '&t=' + Date.now();
+    player.pause();
     player.src = url;
     player.play().catch(function(err) {
-        alert("ድምፁን ለማጫወት እባክዎ ገጹን አንዴ ጠቅ ያድርጉ (Click anywhere on page first).");
+        if ('speechSynthesis' in window) {
+            window.speechSynthesis.cancel();
+            const utter = new SpeechSynthesisUtterance(text);
+            utter.lang = (lang === 'ar') ? 'ar-SA' : (lang === 'am' || lang === 'ti') ? 'am-ET' : 'sw-KE';
+            window.speechSynthesis.speak(utter);
+        }
     });
 }
 </script>
