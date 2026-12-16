@@ -4,6 +4,7 @@ import hashlib
 import random
 import csv
 import io
+import builtins
 from datetime import datetime
 from flask import Flask, render_template_string, request, redirect, session, jsonify
 
@@ -17,8 +18,7 @@ app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "biniai_enterprise_v60_super_secret_2026")
 
 DATABASE_URL = os.environ.get("DATABASE_URL")
-DB_NAME = "biniyam_enterprise_v60.db"
-
+DB_NAME = "biniyam_enterprise_v51.db"
 
 class DBWrapper:
     def __init__(self, conn, is_pg=False):
@@ -39,7 +39,6 @@ class DBWrapper:
     def close(self):
         self.conn.close()
 
-
 def get_db():
     if DATABASE_URL and psycopg2:
         url = DATABASE_URL
@@ -52,6 +51,21 @@ def get_db():
         conn.row_factory = sqlite3.Row
         return DBWrapper(conn, is_pg=False)
 
+def log_action(username, action, tenant_id=1):
+    try:
+        db = get_db()
+        db.execute(
+            "INSERT INTO audit_logs (tenant_id, username, action, timestamp) VALUES (?, ?, ?, ?)",
+            (tenant_id, username, action, datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
+        )
+        db.commit()
+        db.close()
+    except Exception:
+        pass
+
+# Expose get_db and log_action to addon blueprints without circular import issues
+builtins.get_db = get_db
+builtins.log_action = log_action
 
 def init_db():
     db = get_db()
@@ -177,22 +191,20 @@ def init_db():
     db.commit()
     db.close()
 
-
 init_db()
 
+# Import and register the two Tibeb BiniAI Addon Blueprints safely
+try:
+    from tibeb_ai_6lang_lab_addon import tibeb_ai_bp
+    app.register_blueprint(tibeb_ai_bp)
+except Exception as e:
+    print("Addon 1 notice:", e)
 
-def log_action(username, action, tenant_id=1):
-    try:
-        db = get_db()
-        db.execute(
-            "INSERT INTO audit_logs (tenant_id, username, action, timestamp) VALUES (?, ?, ?, ?)",
-            (tenant_id, username, action, datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
-        )
-        db.commit()
-        db.close()
-    except Exception:
-        pass
-
+try:
+    from tibeb_ai_reminders_addon import tibeb_reminder_bp
+    app.register_blueprint(tibeb_reminder_bp)
+except Exception as e:
+    print("Addon 2 notice:", e)
 
 LOGIN_HTML = """
 <!DOCTYPE html>
@@ -216,7 +228,7 @@ LOGIN_HTML = """
 <body>
     <div class="card">
         <h2>BINIAI Enterprise v6.0</h2>
-        <p class="sub">Unified Cloud ERP, EHR & Cash Reconciliation</p>
+        <p class="sub">Unified Cloud ERP, AI Hospital & Cash Reconciliation</p>
         {% if error %}<div class="err">{{ error }}</div>{% endif %}
         <form method="POST">
             <input type="text" name="username" placeholder="Username (admin)" required>
@@ -270,9 +282,10 @@ DASHBOARD_HTML = """
     <title>BINIAI Enterprise v6.0 - Command Center</title>
     <style>
         body { font-family: 'Segoe UI', sans-serif; background: #0b1120; color: #f8fafc; margin: 0; }
-        header { background: #1e293b; padding: 15px 25px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #334155; }
-        header h1 { margin: 0; font-size: 20px; color: #38bdf8; }
-        .container { max-width: 1220px; margin: 25px auto; padding: 0 20px; }
+        header { background: #1e293b; padding: 15px 25px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; border-bottom: 1px solid #334155; gap: 10px; }
+        header h1 { margin: 0; font-size: 19px; color: #38bdf8; }
+        .nav-btns a { color: #fff; padding: 8px 12px; border-radius: 6px; text-decoration: none; font-size: 12px; font-weight: bold; margin-left: 6px; display: inline-block; }
+        .container { max-width: 1240px; margin: 25px auto; padding: 0 20px; }
         .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 15px; margin-bottom: 25px; }
         .stat { background: #1e293b; padding: 20px; border-radius: 12px; border: 1px solid #334155; }
         .stat h3 { margin: 0; font-size: 13px; color: #94a3b8; }
@@ -285,16 +298,17 @@ DASHBOARD_HTML = """
         table { width: 100%; border-collapse: collapse; font-size: 14px; }
         th, td { padding: 10px; text-align: left; border-bottom: 1px solid #334155; }
         th { color: #94a3b8; }
-        a.btn { background: #dc2626; color: #fff; padding: 8px 14px; border-radius: 6px; text-decoration: none; font-size: 13px; }
-        a.tv { background: #7c3aed; color: #fff; padding: 8px 14px; border-radius: 6px; text-decoration: none; font-size: 13px; margin-right: 10px; }
     </style>
 </head>
 <body>
     <header>
         <h1>BINIAI Enterprise v6.0 — {{ tenant['name'] }}</h1>
-        <div>
-            <a href="/tv" target="_blank" class="tv">Smart TV Queue</a>
-            <a href="/logout" class="btn">ውጣ (Logout)</a>
+        <div class="nav-btns">
+            <a href="/ai_hospital" style="background:#0284c7;">🔬 AI Lab & 6-Lang</a>
+            <a href="/ai_reminders" style="background:#059669;">💊 AI Reminders</a>
+            <a href="/reconciliation_report" target="_blank" style="background:#d97706;">🖨️ Audit Report</a>
+            <a href="/tv" target="_blank" style="background:#7c3aed;">📺 Smart TV</a>
+            <a href="/logout" style="background:#dc2626;">ውጣ</a>
         </div>
     </header>
     <div class="container">
@@ -308,7 +322,7 @@ DASHBOARD_HTML = """
                     ልዩነት (Variance): {{ "%.2f"|format(variance) }} ETB
                 </span>
             </div>
-            <div class="stat"><h3>የዳታቤዝ ሁኔታ</h3><p style="font-size:18px;color:#4ade80;">{{ db_mode }}</p></div>
+            <div class="stat"><h3>የዳታቤዝ ሁኔታ</h3><p style="font-size:17px;color:#4ade80;">{{ db_mode }}</p></div>
         </div>
 
         {% if role == 'SuperAdmin' %}
@@ -445,14 +459,70 @@ DASHBOARD_HTML = """
                     <td>
                         {% if b['reconciled_status'] == 'Reconciled (ተስታርቋል)' %}
                         <span style="background:#064e3b;color:#6ee7b7;padding:3px 8px;border-radius:5px;font-size:12px;">✓ {{ b['reconciled_status'] }} ({{ b['matched_voucher'] }})</span>
-                        {% else %}
+                        {% elif b['signatory_status'] == 'Authorized' %}
                         <span style="background:#78350f;color:#fde68a;padding:3px 8px;border-radius:5px;font-size:12px;">⚠ {{ b['reconciled_status'] }}</span>
+                        <a href="/post_bank_to_ifmis/{{ b['id'] }}" style="background:#0284c7;color:#fff;padding:3px 8px;border-radius:5px;text-decoration:none;font-size:11px;margin-left:5px;">+ ወደ IFMIS አስገባ</a>
+                        {% else %}
+                        <span style="background:#7f1d1d;color:#fecaca;padding:3px 8px;border-radius:5px;font-size:12px;">⏳ {{ b['reconciled_status'] }}</span>
                         {% endif %}
                     </td>
                 </tr>
                 {% endfor %}
             </table>
         </div>
+    </div>
+</body>
+</html>
+"""
+
+REPORT_HTML = """
+<!DOCTYPE html>
+<html lang="am">
+<head>
+    <meta charset="UTF-8">
+    <title>Bank Reconciliation Audit Statement</title>
+    <style>
+        body { font-family: 'Segoe UI', sans-serif; background: #fff; color: #0f172a; padding: 30px; max-width: 900px; margin: auto; }
+        .header { text-align: center; border-bottom: 2px solid #0f172a; padding-bottom: 12px; margin-bottom: 20px; }
+        .summary { display: flex; justify-content: space-between; background: #f1f5f9; padding: 15px; border-radius: 8px; margin-bottom: 20px; }
+        table { width: 100%; border-collapse: collapse; font-size: 13px; margin-bottom: 30px; }
+        th, td { border: 1px solid #cbd5e1; padding: 8px; text-align: left; }
+        th { background: #e2e8f0; }
+        .sigs { display: flex; justify-content: space-between; margin-top: 50px; }
+        .sig-box { width: 30%; border-top: 1px solid #0f172a; padding-top: 6px; text-align: center; font-size: 13px; }
+        @media print { .no-print { display: none; } }
+    </style>
+</head>
+<body>
+    <button class="no-print" onclick="window.print()" style="padding:10px 18px;background:#0284c7;color:#fff;border:none;border-radius:6px;cursor:pointer;margin-bottom:15px;">🖨️ አትም (Print Report)</button>
+    <div class="header">
+        <h2>{{ tenant['name'] }}</h2>
+        <h3>የባንክ እና የካሽ ማስታረቂያ የኦዲት ሪፖርት (Bank Reconciliation Audit Statement)</h3>
+        <p style="font-size:12px;color:#475569;">ቀን (Generated): {{ now }}</p>
+    </div>
+    <div class="summary">
+        <div><strong>የባንክ ሚዛን (Bank Balance):</strong><br>{{ "%.2f"|format(bank_balance) }} ETB</div>
+        <div><strong>የመዝገብ ሚዛን (IFMIS Book Balance):</strong><br>{{ "%.2f"|format(book_balance) }} ETB</div>
+        <div><strong>ልዩነት (Variance):</strong><br>{{ "%.2f"|format(variance) }} ETB</div>
+    </div>
+    <table>
+        <tr><th>ባንክ</th><th>FT Reference</th><th>ሂሳብ ቁጥር</th><th>መጠን (ETB)</th><th>አቅጣጫ</th><th>ሁኔታ</th><th>IFMIS Voucher</th></tr>
+        {% for b in bank_txs %}
+        <tr>
+            <td>{{ b['bank_name'] }}</td>
+            <td>{{ b['ft_reference'] }}</td>
+            <td>{{ b['account_no'] }}</td>
+            <td>{{ "%.2f"|format(b['amount']) }}</td>
+            <td>{{ b['tx_direction'] }}</td>
+            <td>{{ b['reconciled_status'] }}</td>
+            <td>{{ b['matched_voucher'] }}</td>
+        </tr>
+        {% endfor %}
+    </table>
+    <div class="sigs">
+        <div class="sig-box">ያዘጋጀው የሂሳብ ባለሙያ<br>(Prepared By)</div>
+        <div class="sig-box">ያረጋገጠው የፋይናንስ ኃላፊ<br>(Approved By)</div>
+        <div class="sig-box">የውስጥ / የውጭ ኦዲተር<br>(Audited By)</div>
     </div>
 </body>
 </html>
@@ -485,7 +555,6 @@ TV_HTML = """
 </html>
 """
 
-
 @app.route("/", methods=["GET", "POST"])
 def login():
     db_mode = "Neon PostgreSQL (Permanent)" if (DATABASE_URL and psycopg2) else "Local SQLite"
@@ -510,7 +579,6 @@ def login():
             error = "የተሳሳተ የተጠቃሚ ስም ወይም የይለፍ ቃል!"
     return render_template_string(LOGIN_HTML, error=error, db_mode=db_mode)
 
-
 @app.route("/2fa", methods=["GET", "POST"])
 def verify_2fa():
     if "pre_2fa_user" not in session:
@@ -525,7 +593,6 @@ def verify_2fa():
         else:
             error = "የገባው የ2FA ኮድ ትክክል አይደለም!"
     return render_template_string(OTP_HTML, demo_otp=session.get("otp_code"), error=error)
-
 
 @app.route("/dashboard")
 def dashboard():
@@ -570,7 +637,6 @@ def dashboard():
         db_mode=db_mode
     )
 
-
 @app.route("/create_tenant", methods=["POST"])
 def create_tenant():
     if session.get("role") != "SuperAdmin":
@@ -597,7 +663,6 @@ def create_tenant():
     log_action(session["user"], f"Registered new shop/org: {name}", 1)
     return redirect("/dashboard")
 
-
 @app.route("/add_patient", methods=["POST"])
 def add_patient():
     if "user" not in session:
@@ -621,7 +686,6 @@ def add_patient():
     db.close()
     log_action(session["user"], f"Added patient {request.form.get('full_name')}", tenant_id)
     return redirect("/dashboard")
-
 
 @app.route("/add_sale", methods=["POST"])
 def add_sale():
@@ -649,7 +713,6 @@ def add_sale():
     log_action(session["user"], f"Sale {item_name} -> IFMIS {voucher_no}", tenant_id)
     return redirect("/dashboard")
 
-
 @app.route("/add_ledger", methods=["POST"])
 def add_ledger():
     if "user" not in session:
@@ -672,7 +735,6 @@ def add_ledger():
     db.close()
     log_action(session["user"], f"Added IFMIS voucher {request.form.get('voucher_no')}", tenant_id)
     return redirect("/dashboard")
-
 
 @app.route("/reconcile_bank", methods=["POST"])
 def reconcile_bank():
@@ -705,8 +767,8 @@ def reconcile_bank():
 
     try:
         db.execute(
-            """INSERT INTO bank_reconciliation
-               (tenant_id, bank_name, ft_reference, account_no, amount, tx_direction, signatory_status, reconciled_status, matched_voucher, created_at)
+            """INSERT INTO bank_reconciliation 
+               (tenant_id, bank_name, ft_reference, account_no, amount, tx_direction, signatory_status, reconciled_status, matched_voucher, created_at) 
                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (tenant_id, bank_name, ft_ref, acc_no, amount, direction, sig_status, rec_status, matched_v, now)
         )
@@ -718,6 +780,29 @@ def reconcile_bank():
     db.close()
     return redirect("/dashboard")
 
+@app.route("/post_bank_to_ifmis/<int:bank_id>")
+def post_bank_to_ifmis(bank_id):
+    if "user" not in session:
+        return redirect("/")
+    tenant_id = session.get("tenant_id", 1)
+    now = datetime.now().strftime("%Y-%m-%d %H:%M")
+
+    db = get_db()
+    b = db.execute("SELECT * FROM bank_reconciliation WHERE id = ? AND tenant_id = ?", (bank_id, tenant_id)).fetchone()
+    if b and b["signatory_status"] == "Authorized":
+        tx_type = "Income (ገቢ)" if "Credit" in (b["tx_direction"] or "") else "Expense (ወጪ)"
+        db.execute(
+            "INSERT INTO ifmis_ledger (tenant_id, voucher_no, description, tx_type, amount, auth_status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (tenant_id, b["ft_reference"], f"Bank Auto-Post ({b['bank_name']} - {b['account_no']})", tx_type, b["amount"], "Approved", now)
+        )
+        db.execute(
+            "UPDATE bank_reconciliation SET reconciled_status = 'Reconciled (ተስታርቋል)', matched_voucher = ? WHERE id = ?",
+            (b["ft_reference"], bank_id)
+        )
+        db.commit()
+        log_action(session["user"], f"One-click posted {b['ft_reference']} to IFMIS", tenant_id)
+    db.close()
+    return redirect("/dashboard")
 
 @app.route("/upload_bank_csv", methods=["POST"])
 def upload_bank_csv():
@@ -760,8 +845,8 @@ def upload_bank_csv():
 
         try:
             db.execute(
-                """INSERT INTO bank_reconciliation
-                   (tenant_id, bank_name, ft_reference, account_no, amount, tx_direction, signatory_status, reconciled_status, matched_voucher, created_at)
+                """INSERT INTO bank_reconciliation 
+                   (tenant_id, bank_name, ft_reference, account_no, amount, tx_direction, signatory_status, reconciled_status, matched_voucher, created_at) 
                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (tenant_id, bank_name, ft_ref, acc_no, amount, direction, "Authorized", rec_status, matched_v, now)
             )
@@ -773,6 +858,34 @@ def upload_bank_csv():
     log_action(session["user"], f"Uploaded Bank CSV ({bank_name}) - {matched_count} matched", tenant_id)
     return redirect("/dashboard")
 
+@app.route("/reconciliation_report")
+def reconciliation_report():
+    if "user" not in session:
+        return redirect("/")
+    tenant_id = session.get("tenant_id", 1)
+    db = get_db()
+    tenant = db.execute("SELECT * FROM tenants WHERE id = ?", (tenant_id,)).fetchone() or {"name": "Biniyam Unified Enterprise HQ"}
+    ledger = db.execute("SELECT * FROM ifmis_ledger WHERE tenant_id = ?", (tenant_id,)).fetchall()
+    bank_txs = db.execute("SELECT * FROM bank_reconciliation WHERE tenant_id = ? ORDER BY id DESC", (tenant_id,)).fetchall()
+    db.close()
+
+    bank_balance = sum(
+        b["amount"] if "Credit" in (b["tx_direction"] or "") else -b["amount"]
+        for b in bank_txs if b["signatory_status"] == "Authorized"
+    )
+    book_balance = sum(
+        l["amount"] if "Income" in (l["tx_type"] or "") else -l["amount"]
+        for l in ledger if ("auth_status" not in l.keys() or l["auth_status"] == "Approved")
+    )
+    return render_template_string(
+        REPORT_HTML,
+        tenant=tenant,
+        bank_txs=bank_txs,
+        bank_balance=bank_balance,
+        book_balance=book_balance,
+        variance=bank_balance - book_balance,
+        now=datetime.now().strftime("%Y-%m-%d %H:%M")
+    )
 
 @app.route("/tv")
 def tv_display():
@@ -782,22 +895,19 @@ def tv_display():
     db.close()
     return render_template_string(TV_HTML, patients=patients)
 
-
 @app.route("/health")
 def health():
     return jsonify({
         "status": "healthy",
         "version": "v6.0",
         "system": "BINIAI Unified Enterprise SaaS",
-        "modules": ["Hospital EHR", "Pharmacy & Shop POS", "IFMIS Ledger", "Online Bank Reconciliation", "Smart TV Queue"]
+        "modules": ["Hospital EHR", "AI Lab (6-Lang)", "AI Med & Appt Alerts", "POS", "IFMIS Ledger", "Online Bank Reconciliation", "Smart TV Queue"]
     })
-
 
 @app.route("/logout")
 def logout():
     session.clear()
     return redirect("/")
-
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)), debug=False)
