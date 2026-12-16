@@ -1,11 +1,11 @@
 # ==============================================================================
 # ጥበብ BiniAI (Tibeb BiniAI v6.0) - ባለ 6 ቋንቋ የAI ላብራቶሪ እና የመድኃኒት/ቀጠሮ አስታዋሽ
-# 6ቱም ቋንቋዎች በየራሳቸው ቋንቋ ዓረፍተ ነገር ፈጥረው በጥርት ያለ Neural AI ድምፅ የሚያነቡ
 # ==============================================================================
 
 import os
 import asyncio
 import tempfile
+import traceback
 from datetime import datetime
 from flask import Blueprint, request, session, redirect, render_template_string, send_file
 
@@ -149,8 +149,20 @@ LAB_TESTS = [
     "Molecular & Blood Bank: PCR & ABO/Rh"
 ]
 
+def row_to_dict(row):
+    if isinstance(row, dict):
+        return row
+    try:
+        return dict(row)
+    except Exception:
+        pass
+    try:
+        return {k: row[k] for k in row.keys()}
+    except Exception:
+        return {}
+
 def build_spoken_lab_text(lang, patient_name, test_name, result_val, ai_flag):
-    clean_test = (test_name or "").split(":")[-1].strip()
+    clean_test = str(test_name or "").split(":")[-1].strip()
     is_abn = (ai_flag == "Abnormal")
     sentences = {
         "am": (
@@ -278,13 +290,13 @@ AI_HOSPITAL_HTML = """
                 <tr><th>MRN</th><th>Patient</th><th>Test</th><th>Result</th><th>Ref</th><th>AI Status</th><th>Voice ({{ lang.upper() }})</th></tr>
                 {% for r in records %}
                 <tr>
-                    <td>{{ r['mrn'] }}</td><td>{{ r['patient_name'] }}</td><td>{{ r['test_name'] }}</td>
-                    <td>{{ r['result_val'] }}</td><td>{{ r['ref_range'] }}</td>
-                    <td style="color:{{ '#f87171' if r['ai_flag']=='Abnormal' else '#4ade80' }};font-weight:bold;">
-                        {{ t['high'] if r['ai_flag']=='Abnormal' else t['ok'] }}
+                    <td>{{ r.get('mrn', '') }}</td><td>{{ r.get('patient_name', '') }}</td><td>{{ r.get('test_name', '') }}</td>
+                    <td>{{ r.get('result_val', '') }}</td><td>{{ r.get('ref_range', '') }}</td>
+                    <td style="color:{{ '#f87171' if r.get('ai_flag')=='Abnormal' else '#4ade80' }};font-weight:bold;">
+                        {{ t['high'] if r.get('ai_flag')=='Abnormal' else t['ok'] }}
                     </td>
                     <td>
-                        <button type="button" class="vbtn" data-msg="{{ r['spoken_msg'] }}" onclick="speakText(this.dataset.msg, '{{ lang }}')">{{ t['speak'] }}</button>
+                        <button type="button" class="vbtn" data-msg="{{ r.get('spoken_msg', '') }}" onclick="speakText(this.dataset.msg, '{{ lang }}')">{{ t['speak'] }}</button>
                     </td>
                 </tr>
                 {% endfor %}
@@ -305,40 +317,61 @@ AI_HOSPITAL_HTML = """
 
 @tibeb_ai_bp.route("/ai_hospital")
 def ai_hospital_page():
-    if "user" not in session: return redirect("/")
-    lang = request.args.get("lang") or session.get("lang", "am")
-    if lang not in LANG_UI: lang = "am"
-    session["lang"] = lang
-    tid = session.get("tenant_id", 1)
-    from app import get_db
-    db = get_db()
-    raw_records = db.execute("SELECT * FROM ai_lab_orders WHERE tenant_id = ? ORDER BY id DESC LIMIT 25", (tid,)).fetchall()
-    db.close()
+    try:
+        if "user" not in session: return redirect("/")
+        lang = request.args.get("lang") or session.get("lang", "am")
+        if lang not in LANG_UI: lang = "am"
+        session["lang"] = lang
+        tid = session.get("tenant_id", 1)
+        from app import get_db
+        db = get_db()
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS ai_lab_orders (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                tenant_id INTEGER DEFAULT 1,
+                mrn TEXT,
+                patient_name TEXT,
+                specialty TEXT,
+                lab_category TEXT,
+                test_name TEXT,
+                result_val TEXT,
+                ref_range TEXT,
+                ai_flag TEXT,
+                created_at TEXT
+            )
+        """)
+        raw_records = db.execute("SELECT * FROM ai_lab_orders WHERE tenant_id = ? ORDER BY id DESC LIMIT 25", (tid,)).fetchall()
+        db.close()
 
-    records = []
-    for r in raw_records:
-        item = {k: r[k] for k in r.keys()}
-        item["spoken_msg"] = build_spoken_lab_text(lang, item.get("patient_name", ""), item.get("test_name", ""), item.get("result_val", ""), item.get("ai_flag", "Normal"))
-        records.append(item)
+        records = []
+        for r in raw_records:
+            item = row_to_dict(r)
+            item["spoken_msg"] = build_spoken_lab_text(lang, item.get("patient_name", ""), item.get("test_name", ""), item.get("result_val", ""), item.get("ai_flag", "Normal"))
+            records.append(item)
 
-    return render_template_string(AI_HOSPITAL_HTML, t=LANG_UI[lang], lang=lang, specs=SPECIALTIES, tests=LAB_TESTS, records=records)
+        return render_template_string(AI_HOSPITAL_HTML, t=LANG_UI[lang], lang=lang, specs=SPECIALTIES, tests=LAB_TESTS, records=records)
+    except Exception:
+        return f"<pre style='background:#111;color:#f87171;padding:20px;'>{traceback.format_exc()}</pre>", 500
 
 @tibeb_ai_bp.route("/add_ai_lab", methods=["POST"])
 def add_ai_lab():
-    if "user" not in session: return redirect("/")
-    tid = session.get("tenant_id", 1)
-    res = request.form.get("result_val", "").strip()
-    flag = "Abnormal" if any(k in res.lower() for k in ["positive", "reactive", "high", "critical"]) else request.form.get("ai_flag", "Normal")
-    from app import get_db, log_action
-    db = get_db()
-    db.execute(
-        "INSERT INTO ai_lab_orders (tenant_id, mrn, patient_name, specialty, lab_category, test_name, result_val, ref_range, ai_flag, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
-        (tid, request.form.get("mrn"), request.form.get("patient_name"), request.form.get("specialty"), "General", request.form.get("test_name"), res, request.form.get("ref_range"), flag, datetime.now().strftime("%Y-%m-%d %H:%M"))
-    )
-    db.commit()
-    db.close()
-    log_action(session["user"], f"AI Lab: {request.form.get('test_name')}", tid)
-    return redirect("/ai_hospital")
+    try:
+        if "user" not in session: return redirect("/")
+        tid = session.get("tenant_id", 1)
+        res = request.form.get("result_val", "").strip()
+        flag = "Abnormal" if any(k in res.lower() for k in ["positive", "reactive", "high", "critical"]) else request.form.get("ai_flag", "Normal")
+        from app import get_db, log_action
+        db = get_db()
+        db.execute(
+            "INSERT INTO ai_lab_orders (tenant_id, mrn, patient_name, specialty, lab_category, test_name, result_val, ref_range, ai_flag, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+            (tid, request.form.get("mrn"), request.form.get("patient_name"), request.form.get("specialty"), "General", request.form.get("test_name"), res, request.form.get("ref_range"), flag, datetime.now().strftime("%Y-%m-%d %H:%M"))
+        )
+        db.commit()
+        db.close()
+        log_action(session["user"], f"AI Lab: {request.form.get('test_name')}", tid)
+        return redirect("/ai_hospital")
+    except Exception:
+        return f"<pre style='background:#111;color:#f87171;padding:20px;'>{traceback.format_exc()}</pre>", 500
 
 def gen_msgs(lang, p, d, med, sch, dt="", tm="", appt=False):
     if not appt:
@@ -415,17 +448,17 @@ REMINDER_HTML = """
                 <tr><th>Patient</th><th>Medication</th><th>Patient Message ({{ lang.upper() }})</th><th>Doctor Alert</th><th>Action</th></tr>
                 {% for m in meds %}
                 <tr>
-                    <td>{{ m['mrn'] }} - {{ m['patient_name'] }}</td>
-                    <td>{{ m['med_name'] }} ({{ m['schedule'] }})</td>
+                    <td>{{ m.get('mrn', '') }} - {{ m.get('patient_name', '') }}</td>
+                    <td>{{ m.get('med_name', '') }} ({{ m.get('schedule', '') }})</td>
                     <td>
-                        {{ m['dyn_p_msg'] }}<br>
-                        <button type="button" class="vbtn" data-msg="{{ m['dyn_p_msg'] }}" onclick="speakText(this.dataset.msg, '{{ lang }}')">{{ t['speak'] }}</button>
+                        {{ m.get('dyn_p_msg', '') }}<br>
+                        <button type="button" class="vbtn" data-msg="{{ m.get('dyn_p_msg', '') }}" onclick="speakText(this.dataset.msg, '{{ lang }}')">{{ t['speak'] }}</button>
                     </td>
-                    <td>{{ m['dyn_d_msg'] }}</td>
+                    <td>{{ m.get('dyn_d_msg', '') }}</td>
                     <td>
-                        <div style="font-weight:bold;color:{{ '#f87171' if 'Missed' in m['status'] else '#4ade80' }};">{{ m['status'] }}</div>
-                        <a href="/med_status/{{ m['id'] }}/taken" class="sm" style="background:#059669;">✓ Taken</a>
-                        <a href="/med_status/{{ m['id'] }}/missed" class="sm" style="background:#dc2626;">⚠️ Missed</a>
+                        <div style="font-weight:bold;color:{{ '#f87171' if 'Missed' in m.get('status', '') else '#4ade80' }};">{{ m.get('status', '') }}</div>
+                        <a href="/med_status/{{ m.get('id', 0) }}/taken" class="sm" style="background:#059669;">✓ Taken</a>
+                        <a href="/med_status/{{ m.get('id', 0) }}/missed" class="sm" style="background:#dc2626;">⚠️ Missed</a>
                     </td>
                 </tr>
                 {% endfor %}
@@ -447,13 +480,13 @@ REMINDER_HTML = """
                 <tr><th>Patient</th><th>Date & Time</th><th>Patient Message ({{ lang.upper() }})</th><th>Doctor Alert</th></tr>
                 {% for a in appts %}
                 <tr>
-                    <td>{{ a['mrn'] }} - {{ a['patient_name'] }}</td>
-                    <td>{{ a['appt_date'] }} @ {{ a['appt_time'] }}</td>
+                    <td>{{ a.get('mrn', '') }} - {{ a.get('patient_name', '') }}</td>
+                    <td>{{ a.get('appt_date', '') }} @ {{ a.get('appt_time', '') }}</td>
                     <td>
-                        {{ a['dyn_p_msg'] }}<br>
-                        <button type="button" class="vbtn" data-msg="{{ a['dyn_p_msg'] }}" onclick="speakText(this.dataset.msg, '{{ lang }}')">{{ t['speak'] }}</button>
+                        {{ a.get('dyn_p_msg', '') }}<br>
+                        <button type="button" class="vbtn" data-msg="{{ a.get('dyn_p_msg', '') }}" onclick="speakText(this.dataset.msg, '{{ lang }}')">{{ t['speak'] }}</button>
                     </td>
-                    <td>{{ a['dyn_d_msg'] }}</td>
+                    <td>{{ a.get('dyn_d_msg', '') }}</td>
                 </tr>
                 {% endfor %}
             </table>
@@ -466,34 +499,37 @@ REMINDER_HTML = """
 
 @tibeb_reminder_bp.route("/ai_reminders")
 def ai_reminders_page():
-    if "user" not in session: return redirect("/")
-    lang = request.args.get("lang") or session.get("lang", "am")
-    if lang not in LANG_UI: lang = "am"
-    session["lang"] = lang
-    tid = session.get("tenant_id", 1)
-    from app import get_db
-    db = get_db()
-    raw_meds = db.execute("SELECT * FROM ai_med_reminders WHERE tenant_id = ? ORDER BY id DESC LIMIT 20", (tid,)).fetchall()
-    raw_appts = db.execute("SELECT * FROM ai_appointments WHERE tenant_id = ? ORDER BY id DESC LIMIT 20", (tid,)).fetchall()
-    db.close()
+    try:
+        if "user" not in session: return redirect("/")
+        lang = request.args.get("lang") or session.get("lang", "am")
+        if lang not in LANG_UI: lang = "am"
+        session["lang"] = lang
+        tid = session.get("tenant_id", 1)
+        from app import get_db
+        db = get_db()
+        raw_meds = db.execute("SELECT * FROM ai_med_reminders WHERE tenant_id = ? ORDER BY id DESC LIMIT 20", (tid,)).fetchall()
+        raw_appts = db.execute("SELECT * FROM ai_appointments WHERE tenant_id = ? ORDER BY id DESC LIMIT 20", (tid,)).fetchall()
+        db.close()
 
-    meds = []
-    for m in raw_meds:
-        item = {k: m[k] for k in m.keys()}
-        p_msg, d_msg = gen_msgs(lang, item.get("patient_name", ""), item.get("doctor_name", ""), item.get("med_name", ""), item.get("schedule", ""), appt=False)
-        item["dyn_p_msg"] = p_msg
-        item["dyn_d_msg"] = d_msg
-        meds.append(item)
+        meds = []
+        for m in raw_meds:
+            item = row_to_dict(m)
+            p_msg, d_msg = gen_msgs(lang, item.get("patient_name", ""), item.get("doctor_name", ""), item.get("med_name", ""), item.get("schedule", ""), appt=False)
+            item["dyn_p_msg"] = p_msg
+            item["dyn_d_msg"] = d_msg
+            meds.append(item)
 
-    appts = []
-    for a in raw_appts:
-        item = {k: a[k] for k in a.keys()}
-        p_msg, d_msg = gen_msgs(lang, item.get("patient_name", ""), item.get("doctor_name", ""), "", "", item.get("appt_date", ""), item.get("appt_time", ""), appt=True)
-        item["dyn_p_msg"] = p_msg
-        item["dyn_d_msg"] = d_msg
-        appts.append(item)
+        appts = []
+        for a in raw_appts:
+            item = row_to_dict(a)
+            p_msg, d_msg = gen_msgs(lang, item.get("patient_name", ""), item.get("doctor_name", ""), "", "", item.get("appt_date", ""), item.get("appt_time", ""), appt=True)
+            item["dyn_p_msg"] = p_msg
+            item["dyn_d_msg"] = d_msg
+            appts.append(item)
 
-    return render_template_string(REMINDER_HTML, t=LANG_UI[lang], lang=lang, meds=meds, appts=appts)
+        return render_template_string(REMINDER_HTML, t=LANG_UI[lang], lang=lang, meds=meds, appts=appts)
+    except Exception:
+        return f"<pre style='background:#111;color:#f87171;padding:20px;'>{traceback.format_exc()}</pre>", 500
 
 @tibeb_reminder_bp.route("/add_med_reminder", methods=["POST"])
 def add_med_reminder():
@@ -521,8 +557,9 @@ def update_med_status(mid, st):
     db = get_db()
     r = db.execute("SELECT * FROM ai_med_reminders WHERE id = ? AND tenant_id = ?", (mid, tid)).fetchone()
     if r:
+        r_dict = row_to_dict(r)
         status = "Taken (ተወስዷል)" if st == "taken" else "Missed Dose (Alert Sent)"
-        alert = f"✓ ዶ/ር {r['doctor_name']}፦ {r['patient_name']} መድኃኒቱን ወስዷል።" if st == "taken" else f"⚠️ አስቸኳይ ለዶ/ር {r['doctor_name']}፦ {r['patient_name']} ({r['phone']}) መድኃኒቱን አልወሰደም!"
+        alert = f"✓ ዶ/ር {r_dict.get('doctor_name', '')}፦ {r_dict.get('patient_name', '')} መድኃኒቱን ወስዷል።" if st == "taken" else f"⚠️ አስቸኳይ ለዶ/ር {r_dict.get('doctor_name', '')}፦ {r_dict.get('patient_name', '')} ({r_dict.get('phone', '')}) መድኃኒቱን አልወሰደም!"
         db.execute("UPDATE ai_med_reminders SET status = ?, doctor_msg = ? WHERE id = ?", (status, alert, mid))
         db.commit()
     db.close()
