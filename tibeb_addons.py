@@ -1,10 +1,11 @@
 # ==============================================================================
-# ጥበብ BiniAI (Tibeb BiniAI v6.0) - ባለ 6 ቋንቋ የAI ላብራቶሪ እና የመድኃኒት/ቀጠሮ አስታዋሽ
-# በGoogle Natural Multi-Language Voice (gTTS) 6ቱም ቋንቋዎች ጥርት ብለው እንዲነበቡ የተዘጋጀ
+# ጥበብ BiniAI (Tibeb BiniAI v6.0) - ባለ 7 ቋንቋ የAI ላብራቶሪ እና የመድኃኒት/ቀጠሮ አስታዋሽ
+# 7 ቋንቋዎች: አማርኛ, Afaan Oromoo, Qafaraf (አፋርኛ), Soomaali, ትግርኛ, العربية, English
 # ==============================================================================
 
 import os
 import io
+import re
 import traceback
 from datetime import datetime
 from flask import Blueprint, request, session, redirect, render_template_string, send_file
@@ -20,7 +21,7 @@ tibeb_reminder_bp = Blueprint("tibeb_reminder_bp", __name__)
 LANG_UI = {
     "am": {
         "dir": "ltr",
-        "title": "ጥበብ BiniAI — ባለ 6 ቋንቋ ላብራቶሪ እና 10 ስፔሻሊስቶች",
+        "title": "ጥበብ BiniAI — ባለ 7 ቋንቋ ላብራቶሪ እና 10 ስፔሻሊስቶች",
         "rem_title": "ጥበብ BiniAI — የመድኃኒት እና የቀጠሮ AI መልእክት አስተላላፊ",
         "back": "← ወደ ዳሽቦርድ",
         "lab_t": "🔬 በAI የሚመራ ላብራቶሪ (10 ስፔሻሊስቶች)",
@@ -36,7 +37,7 @@ LANG_UI = {
     },
     "om": {
         "dir": "ltr",
-        "title": "Tibeb BiniAI — Laaboraatoorii AI fi Ispeeshaalistoota 10 (Afaan 6)",
+        "title": "Tibeb BiniAI — Laaboraatoorii AI fi Ispeeshaalistoota 10 (Afaan 7)",
         "rem_title": "Tibeb BiniAI — Hordoffii Qorichaa fi Beellamaa AI",
         "back": "← Daashboordii",
         "lab_t": "🔬 Laaboraatoorii AI fi Ispeeshaalistoota 10",
@@ -50,25 +51,25 @@ LANG_UI = {
         "ref": "Sadarkaa Idilee",
         "btn": "+ AI'n Xiinxali"
     },
-    "ti": {
+    "aa": {
         "dir": "ltr",
-        "title": "ጥበብ BiniAI — ብ6 ቋንቋታት ላብራቶሪ 10 ስፔሻሊስትን",
-        "rem_title": "ጥበብ BiniAI — መዘኻኸሪ መድሓኒትን ቆጸራን",
-        "back": "← ዳሽቦርድ",
-        "lab_t": "🔬 ላብራቶሪ AI 10 ስፔሻሊስትን",
-        "rem_t": "💊 ክትትል መድሓኒትን ቆጸራን",
-        "speak": "🔊 ድምጺ ስማዕ",
-        "high": "⚠️ ካብ ንቡር ወጻኢ",
-        "ok": "✅ ንቡር",
-        "mrn": "መለለዪ MRN",
-        "pname": "ምሉእ ስም ሕሙም",
-        "res": "ውጽኢት መርመራ",
-        "ref": "ንቡር መጠን",
-        "btn": "+ ብAI ተንትን"
+        "title": "Tibeb BiniAI — Qafaraf AI Laaboraatoorii kee 10 Experti",
+        "rem_title": "Tibeb BiniAI — Diwa kee Beellam AI Farmo",
+        "back": "← Daashboordii",
+        "lab_t": "🔬 Qafaraf AI Laaboraatoorii kee 10 Experti",
+        "rem_t": "💊 Diwa kee Beellam Katayyu",
+        "speak": "🔊 Oobbi (Voice)",
+        "high": "⚠️ Qadigaak Daga",
+        "ok": "✅ Qadiga (Normal)",
+        "mrn": "Biyaakita MRN",
+        "pname": "Biyaakita Migaaq",
+        "res": "Fokkaaqo Xalu",
+        "ref": "Qadiga Caddi",
+        "btn": "+ AI-lluk Fokkaaq"
     },
     "so": {
         "dir": "ltr",
-        "title": "Tibeb BiniAI — Shaybaarka AI & 10 Takhasus (6 Luqadood)",
+        "title": "Tibeb BiniAI — Shaybaarka AI & 10 Takhasus (7 Luqadood)",
         "rem_title": "Tibeb BiniAI — Xasuusiyaha Daawada & Ballanta",
         "back": "← Dashboard",
         "lab_t": "🔬 Shaybaarka AI & 10 Takhasus",
@@ -82,9 +83,25 @@ LANG_UI = {
         "ref": "Heerka Caadiga ah",
         "btn": "+ Ku Falanqee AI"
     },
+    "ti": {
+        "dir": "ltr",
+        "title": "ጥበብ BiniAI — ብ7 ቋንቋታት ላብራቶሪ 10 ስፔሻሊስትን",
+        "rem_title": "ጥበብ BiniAI — መዘኻኸሪ መድሓኒትን ቆጸራን",
+        "back": "← ዳሽቦርድ",
+        "lab_t": "🔬 ላብራቶሪ AI 10 ስፔሻሊስትን",
+        "rem_t": "💊 ክትትል መድሓኒትን ቆጸራን",
+        "speak": "🔊 ድምጺ ስማዕ",
+        "high": "⚠️ ካብ ንቡር ወጻኢ",
+        "ok": "✅ ንቡር",
+        "mrn": "መለለዪ MRN",
+        "pname": "ምሉእ ስም ሕሙም",
+        "res": "ውጽኢት መርመራ",
+        "ref": "ንቡር መጠን",
+        "btn": "+ ብAI ተንትን"
+    },
     "ar": {
         "dir": "rtl",
-        "title": "طيبب BiniAI — المختبر الذكي و 10 تخصصات (6 لغات)",
+        "title": "طيبب BiniAI — المختبر الذكي و 10 تخصصات (7 لغات)",
         "rem_title": "طيبب BiniAI — تذكير الأدوية والمواعيد الذكي",
         "back": "→ لوحة التحكم",
         "lab_t": "🔬 المختبر الذكي و 10 تخصصات طبية",
@@ -100,7 +117,7 @@ LANG_UI = {
     },
     "en": {
         "dir": "ltr",
-        "title": "Tibeb BiniAI — 6-Lang AI Lab & 10 Specialists",
+        "title": "Tibeb BiniAI — 7-Lang AI Lab & 10 Specialists",
         "rem_title": "Tibeb BiniAI — AI Medication & Appointment Alerts",
         "back": "← Dashboard",
         "lab_t": "🔬 AI Lab & 10 Medical Specialists",
@@ -152,6 +169,21 @@ def row_to_dict(row):
     except Exception:
         return {}
 
+def refine_cushitic_phonetics(text, lang):
+    if lang in ("om", "aa"):
+        t = text.replace("'", " ")
+        t = re.sub(r'\b[Qq]', 'K', t)
+        t = t.replace("q", "k")
+        t = t.replace("dh", "d")
+        t = t.replace("Dh", "D")
+        t = t.replace("aa", "a")
+        t = t.replace("ee", "e")
+        t = t.replace("ii", "i")
+        t = t.replace("oo", "o")
+        t = t.replace("uu", "u")
+        return t
+    return text
+
 def build_spoken_lab_text(lang, patient_name, test_name, result_val, ai_flag):
     clean_test = str(test_name or "").split(":")[-1].strip()
     is_abn = (ai_flag == "Abnormal")
@@ -164,13 +196,17 @@ def build_spoken_lab_text(lang, patient_name, test_name, result_val, ai_flag):
             f"Akkam, bu'aa qorannoo laaboraatoorii dhukkubsataa {patient_name}. Gosti qorannoo {clean_test}, bu'aan isaa {result_val} dha. "
             + ("Hubachiisa, bu'aan kun idilee ol waan ta'eef xiyyeeffannoo doktoraa barbaada." if is_abn else "Bu'aan kun idilee dha.")
         ),
-        "ti": (
-            f"ሰላም፣ ውጽኢት መርመራ ላብራቶሪ ሕሙም {patient_name}። ዓይነት መርመራ {clean_test}፣ ውጽኢቱ ድማ {result_val} እዩ። "
-            + ("መጠንቀቕታ፣ እዚ ውጽኢት ካብ ንቡር ወጻኢ ስለዝኾነ ቆላሕታ ዶክተር የድልዮ።" if is_abn else "እዚ ውጽኢት ንቡር እዩ።")
+        "aa": (
+            f"Maacisse, biyaakita {patient_name} laaboraatoorii fokkaaqo xalu. Fokkaaqo {clean_test} kinni, xalu {result_val} kinni. "
+            + ("Kassiisi, ta xalu qadigaak daga yanimih sababatah doktoor katayyu faxximta." if is_abn else "Ta xalu qadiga kinni.")
         ),
         "so": (
             f"Salaan, natiijada shaybaarka ee bukaanka {patient_name}. Nooca baaritaanku waa {clean_test}, natiijaduna waa {result_val}. "
             + ("Digniin, natiijadu waa mid aan caadi ahayn oo u baahan la talinta dhakhtarka." if is_abn else "Natiijadu waa mid caadi ah.")
+        ),
+        "ti": (
+            f"ሰላም፣ ውጽኢት መርመራ ላብራቶሪ ሕሙም {patient_name}። ዓይነት መርመራ {clean_test}፣ ውጽኢቱ ድማ {result_val} እዩ። "
+            + ("መጠንቀቕታ፣ እዚ ውጽኢት ካብ ንቡር ወጻኢ ስለዝኾነ ቆላሕታ ዶክተር የድልዮ።" if is_abn else "እዚ ውጽኢት ንቡር እዩ።")
         ),
         "ar": (
             f"مرحباً، نتيجة المختبر للمريض {patient_name}. نوع الفحص هو {clean_test} والنتيجة هي {result_val}. "
@@ -191,21 +227,29 @@ def speak_natural():
         return "No text", 400
     if not gTTS:
         return "gTTS not installed", 500
-    try:
-        mp3_fp = io.BytesIO()
-        tts = gTTS(text=text, lang=lang, slow=False)
-        tts.write_to_fp(mp3_fp)
-        mp3_fp.seek(0)
-        return send_file(mp3_fp, mimetype="audio/mpeg")
-    except Exception:
+
+    tts_lang_map = {
+        "am": "am",
+        "ti": "am",   # Geez script phonetic engine
+        "om": "sw",   # Cushitic/East-African phonetic engine
+        "aa": "sw",   # Cushitic/East-African phonetic engine
+        "so": "so",   # Somali engine (with fallback to sw)
+        "ar": "ar",
+        "en": "en"
+    }
+    target_lang = tts_lang_map.get(lang, "en")
+    spoken_text = refine_cushitic_phonetics(text, lang)
+
+    for candidate in [target_lang, "sw" if lang in ("om", "aa", "so") else "en", "en"]:
         try:
             mp3_fp = io.BytesIO()
-            tts = gTTS(text=text, lang="en", slow=False)
+            tts = gTTS(text=spoken_text, lang=candidate, slow=False)
             tts.write_to_fp(mp3_fp)
             mp3_fp.seek(0)
             return send_file(mp3_fp, mimetype="audio/mpeg")
-        except Exception as e:
-            return str(e), 500
+        except Exception:
+            continue
+    return "Speech synthesis error", 500
 
 VOICE_JS = """
 <audio id="aiPlayer" style="display:none;"></audio>
@@ -234,7 +278,7 @@ AI_HOSPITAL_HTML = """
         header h1 { margin: 0; font-size: 18px; color: #38bdf8; }
         .langs a { color: #fff; text-decoration: none; padding: 5px 9px; border-radius: 5px; background: #0f172a; font-size: 12px; margin: 2px; display: inline-block; border: 1px solid #334155; }
         .langs a.act { background: #0284c7; font-weight: bold; border-color: #38bdf8; }
-        .container { max-width: 1200px; margin: 20px auto; padding: 0 20px; }
+        .container { max-width: 1220px; margin: 20px auto; padding: 0 20px; }
         .panel { background: #1e293b; padding: 20px; border-radius: 12px; border: 1px solid #334155; margin-bottom: 20px; }
         .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; margin-bottom: 15px; }
         input, select { padding: 10px; border-radius: 6px; border: 1px solid #475569; background: #0f172a; color: #fff; width: 100%; box-sizing: border-box; }
@@ -252,8 +296,9 @@ AI_HOSPITAL_HTML = """
         <div class="langs">
             <a href="/ai_hospital?lang=am" class="{{ 'act' if lang=='am' else '' }}">አማርኛ</a>
             <a href="/ai_hospital?lang=om" class="{{ 'act' if lang=='om' else '' }}">Afaan Oromoo</a>
-            <a href="/ai_hospital?lang=ti" class="{{ 'act' if lang=='ti' else '' }}">ትግርኛ</a>
+            <a href="/ai_hospital?lang=aa" class="{{ 'act' if lang=='aa' else '' }}">Qafaraf (አፋርኛ)</a>
             <a href="/ai_hospital?lang=so" class="{{ 'act' if lang=='so' else '' }}">Soomaali</a>
+            <a href="/ai_hospital?lang=ti" class="{{ 'act' if lang=='ti' else '' }}">ትግርኛ</a>
             <a href="/ai_hospital?lang=ar" class="{{ 'act' if lang=='ar' else '' }}">العربية</a>
             <a href="/ai_hospital?lang=en" class="{{ 'act' if lang=='en' else '' }}">English</a>
             <a href="/dashboard" style="background:#475569;">{{ t['back'] }}</a>
@@ -364,8 +409,9 @@ def gen_msgs(lang, p, d, med, sch, dt="", tm="", appt=False):
         m = {
             "am": (f"ጤና ይስጥልኝ {p}፣ መድኃኒትዎን ({med}) {sch} መውሰድዎን አይርሱ። — ጥበብ BiniAI", f"ዶ/ር {d}፦ ለታካሚ {p} የታዘዘው {med} ({sch}) ክትትል ተጀምሯል።"),
             "om": (f"Akkam {p}, qoricha keessan ({med}) {sch} fudhachuu hin dagatinaa. — Tibeb BiniAI", f"Dr. {d}: Hordoffiin qoricha {med} ({sch}) dhukkubsataa {p}'f jalqabameera."),
-            "ti": (f"ሰላም {p}፣ መድሓኒትኩም ({med}) {sch} ምውሳድ ኣይትረስዑ። — ጥበብ BiniAI", f"ዶ/ር {d}፦ ንሕሙም {p} ዝተኣዘዘ {med} ({sch}) ክትትል ተጀሚሩ ኣሎ።"),
+            "aa": (f"Maacisse {p}, ku diwa ({med}) {sch} taaqabuh ma hawin. — Tibeb BiniAI", f"Dr. {d}: Biyaakita {p} diwa ({med}) {sch} katayyu qimbise."),
             "so": (f"Salaan {p}, ha illoobin inaad qaadato daawadaada ({med}) {sch}. — Tibeb BiniAI", f"Dr. {d}: Dabagalka daawada {med} ee bukaanka {p} waa la bilaabay."),
+            "ti": (f"ሰላም {p}፣ መድሓኒትኩም ({med}) {sch} ምውሳድ ኣይትረስዑ። — ጥበብ BiniAI", f"ዶ/ር {d}፦ ንሕሙም {p} ዝተኣዘዘ {med} ({sch}) ክትትል ተጀሚሩ ኣሎ።"),
             "ar": (f"مرحباً {p}، يرجى تذكر تناول دوائك ({med}) {sch}. — طيبب BiniAI", f"د. {d}: تم تفعيل متابعة الدواء {med} للمريض {p}."),
             "en": (f"Hello {p}, reminder to take your medication ({med}) {sch}. — Tibeb BiniAI", f"Dr. {d}: Adherence tracking started for {p} ({med}).")
         }
@@ -373,8 +419,9 @@ def gen_msgs(lang, p, d, med, sch, dt="", tm="", appt=False):
         m = {
             "am": (f"ውድ {p}፣ ከዶ/ር {d} ጋር በ {dt} ከሰዓት {tm} የህክምና ቀጠሮ አለዎት። — ጥበብ BiniAI", f"ዶ/ር {d}፦ ታካሚ {p} በ {dt} በ {tm} ቀጠሮ ተይዞለታል።"),
             "om": (f"Kabajamoo {p}, Dr. {d} waliin gaafa {dt} sa'aatii {tm} beellama qabdu. — Tibeb BiniAI", f"Dr. {d}: Dhukkubsataan {p} gaafa {dt} sa'aatii {tm} beellama qaba."),
-            "ti": (f"ዝኸበርኩም {p}፣ ምስ ዶ/ር {d} ዕለት {dt} ሰዓት {tm} ቆጸራ ኣለኩም። — ጥበብ BiniAI", f"ዶ/ር {d}፦ ሕሙም {p} ዕለት {dt} ሰዓት {tm} ቆጸራ ተታሒዙሉ ኣሎ።"),
+            "aa": (f"Maacisse {p}, Dr. {d} lih {dt} saaqat {tm} beellam litoh. — Tibeb BiniAI", f"Dr. {d}: Biyaakita {p} {dt} saaqat {tm} beellam yabbukeme."),
             "so": (f"Mudane {p}, waxaad ballan la leedahay Dr. {d} taariikhda {dt} saacadda {tm}.", f"Dr. {d}: Bukaanka {p} wuxuu ballan leeyahay {dt} saacadda {tm}."),
+            "ti": (f"ዝኸበርኩም {p}፣ ምስ ዶ/ር {d} ዕለት {dt} ሰዓት {tm} ቆጸራ ኣለኩም። — ጥበብ BiniAI", f"ዶ/ር {d}፦ ሕሙም {p} ዕለት {dt} ሰዓት {tm} ቆጸራ ተታሒዙሉ ኣሎ።"),
             "ar": (f"عزيزي {p}، لديك موعد طبي مع د. {d} بتاريخ {dt} الساعة {tm}.", f"د. {d}: موعد للمريض {p} بتاريخ {dt} الساعة {tm}."),
             "en": (f"Dear {p}, you have an appointment with Dr. {d} on {dt} at {tm}.", f"Dr. {d}: Appointment scheduled for {p} on {dt} at {tm}.")
         }
@@ -393,7 +440,7 @@ REMINDER_HTML = """
         header h1 { margin: 0; font-size: 18px; color: #38bdf8; }
         .langs a { color: #fff; text-decoration: none; padding: 5px 9px; border-radius: 5px; background: #0f172a; font-size: 12px; margin: 2px; display: inline-block; border: 1px solid #334155; }
         .langs a.act { background: #0284c7; font-weight: bold; }
-        .container { max-width: 1200px; margin: 20px auto; padding: 0 20px; }
+        .container { max-width: 1220px; margin: 20px auto; padding: 0 20px; }
         .panel { background: #1e293b; padding: 20px; border-radius: 12px; border: 1px solid #334155; margin-bottom: 20px; }
         .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; margin-bottom: 15px; }
         input, select { padding: 10px; border-radius: 6px; border: 1px solid #475569; background: #0f172a; color: #fff; width: 100%; box-sizing: border-box; }
@@ -410,8 +457,9 @@ REMINDER_HTML = """
         <div class="langs">
             <a href="/ai_reminders?lang=am" class="{{ 'act' if lang=='am' else '' }}">አማርኛ</a>
             <a href="/ai_reminders?lang=om" class="{{ 'act' if lang=='om' else '' }}">Afaan Oromoo</a>
-            <a href="/ai_reminders?lang=ti" class="{{ 'act' if lang=='ti' else '' }}">ትግርኛ</a>
+            <a href="/ai_reminders?lang=aa" class="{{ 'act' if lang=='aa' else '' }}">Qafaraf (አፋርኛ)</a>
             <a href="/ai_reminders?lang=so" class="{{ 'act' if lang=='so' else '' }}">Soomaali</a>
+            <a href="/ai_reminders?lang=ti" class="{{ 'act' if lang=='ti' else '' }}">ትግርኛ</a>
             <a href="/ai_reminders?lang=ar" class="{{ 'act' if lang=='ar' else '' }}">العربية</a>
             <a href="/ai_reminders?lang=en" class="{{ 'act' if lang=='en' else '' }}">English</a>
             <a href="/dashboard" style="background:#475569;">{{ t['back'] }}</a>
