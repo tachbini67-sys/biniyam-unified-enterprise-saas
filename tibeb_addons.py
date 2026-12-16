@@ -1,7 +1,6 @@
 # ==============================================================================
 # ጥበብ BiniAI (Tibeb BiniAI v6.0) - ባለ 6 ቋንቋ የAI ላብራቶሪ እና የመድኃኒት/ቀጠሮ አስታዋሽ
 # 6ቱም ቋንቋዎች በየራሳቸው ቋንቋ ዓረፍተ ነገር ፈጥረው በጥርት ያለ Neural AI ድምፅ የሚያነቡ
-# ቋንቋዎች: አማርኛ (am), Afaan Oromoo (om), ትግርኛ (ti), Soomaali (so), العربية (ar), English (en)
 # ==============================================================================
 
 import os
@@ -151,7 +150,7 @@ LAB_TESTS = [
 ]
 
 def build_spoken_lab_text(lang, patient_name, test_name, result_val, ai_flag):
-    clean_test = test_name.split(":")[-1].strip()
+    clean_test = (test_name or "").split(":")[-1].strip()
     is_abn = (ai_flag == "Abnormal")
     sentences = {
         "am": (
@@ -198,10 +197,7 @@ def speak_neural():
                 communicate = edge_tts.Communicate(text, voice)
                 await communicate.save(tmp_path)
 
-            loop = asyncio.new_event_loop()
-            asyncio.set_event_loop(loop)
-            loop.run_until_complete(_gen())
-            loop.close()
+            asyncio.run(_gen())
             return send_file(tmp_path, mimetype="audio/mpeg")
         except Exception as e:
             return str(e), 500
@@ -321,8 +317,8 @@ def ai_hospital_page():
 
     records = []
     for r in raw_records:
-        item = dict(r)
-        item["spoken_msg"] = build_spoken_lab_text(lang, r["patient_name"], r["test_name"], r["result_val"], r["ai_flag"])
+        item = {k: r[k] for k in r.keys()}
+        item["spoken_msg"] = build_spoken_lab_text(lang, item.get("patient_name", ""), item.get("test_name", ""), item.get("result_val", ""), item.get("ai_flag", "Normal"))
         records.append(item)
 
     return render_template_string(AI_HOSPITAL_HTML, t=LANG_UI[lang], lang=lang, specs=SPECIALTIES, tests=LAB_TESTS, records=records)
@@ -483,16 +479,16 @@ def ai_reminders_page():
 
     meds = []
     for m in raw_meds:
-        item = dict(m)
-        p_msg, d_msg = gen_msgs(lang, m["patient_name"], m["doctor_name"], m["med_name"], m["schedule"], appt=False)
+        item = {k: m[k] for k in m.keys()}
+        p_msg, d_msg = gen_msgs(lang, item.get("patient_name", ""), item.get("doctor_name", ""), item.get("med_name", ""), item.get("schedule", ""), appt=False)
         item["dyn_p_msg"] = p_msg
         item["dyn_d_msg"] = d_msg
         meds.append(item)
 
     appts = []
     for a in raw_appts:
-        item = dict(a)
-        p_msg, d_msg = gen_msgs(lang, a["patient_name"], a["doctor_name"], "", "", a["appt_date"], a["appt_time"], appt=True)
+        item = {k: a[k] for k in a.keys()}
+        p_msg, d_msg = gen_msgs(lang, item.get("patient_name", ""), item.get("doctor_name", ""), "", "", item.get("appt_date", ""), item.get("appt_time", ""), appt=True)
         item["dyn_p_msg"] = p_msg
         item["dyn_d_msg"] = d_msg
         appts.append(item)
