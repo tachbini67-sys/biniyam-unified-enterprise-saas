@@ -330,10 +330,45 @@ AI_HOSPITAL_HTML = """
                 {% endfor %}
             </table>
         </div>
-    </div>
+    </div><div style="position:fixed; bottom:20px; right:20px; background:#0f172a; border:1px solid #38bdf8; padding:12px 16px; border-radius:12px; z-index:9999; box-shadow:0 4px 15px rgba(0,0,0,0.5); color:white; font-family:sans-serif;">
+  <div style="font-size:13px; margin-bottom:8px; color:#38bdf8; font-weight:bold;">🔊 ጥበብ AI ድምጽ (7 ቋንቋዎች)</div>
+  <select id="tibebLangSelect" style="padding:6px; border-radius:6px; background:#1e293b; color:white; border:1px solid #475569; margin-right:6px;">
+    <option value="am">አማርኛ (Amharic)</option>
+    <option value="om">Afaan Oromoo (ኦሮምኛ)</option>
+    <option value="ti">ትግርኛ (Tigrinya)</option>
+    <option value="so">Soomaali (ሶማሊኛ)</option>
+    <option value="aa">Qafar af (አፋርኛ)</option>
+    <option value="ar">العربية (ዓረብኛ)</option>
+    <option value="en">English (እንግሊዝኛ)</option>
+  </select>
+  <button onclick="speakTibebPage()" style="padding:6px 14px; border-radius:6px; background:#38bdf8; color:#0f172a; font-weight:bold; border:none; cursor:pointer;">አንብብ (Speak)</button>
+  <audio id="tibebAudioPlayer" style="display:none;"></audio>
+</div>
+
+<script>
+async function speakTibebPage() {
+  const lang = document.getElementById('tibebLangSelect').value;
+  const selectedText = window.getSelection().toString().trim();
+  const textToRead = selectedText  document.querySelector('h1, h2')?.innerText  "እንኳን ወደ ጥበብ ቢኒ AI ሆስፒታል በሰላም መጡ።";
+
+  try {
+    const res = await fetch('/api/speak', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: textToRead, lang: lang })
+    });
+    if (!res.ok) throw new Error('የድምጽ ስህተት ተፈጥሯል');
+    const blob = await res.blob();
+    const audio = document.getElementById('tibebAudioPlayer');
+    audio.src = URL.createObjectURL(blob);
+    audio.play();
+  } catch (err) {
+    alert(err.message);
+  }
+}
+</script>
 </body>
-</html>
-"""
+</html>"""
 
 @tibeb_ai_bp.route("/ai_hospital")
 def ai_hospital_page():
