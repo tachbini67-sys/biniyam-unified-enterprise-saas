@@ -1,6 +1,5 @@
-Flask
-gunicorn
-Werkzeug
-edge-tts
-gTTS
-requests
+Flask==3.0.3
+gunicorn==22.0.0
+psycopg2-binary==2.9.9
+edge-tts==6.1.12
+gTTS==2.5.3
