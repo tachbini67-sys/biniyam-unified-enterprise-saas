@@ -17,6 +17,8 @@ except ImportError:
 app = Flask(__name__)
 from tibeb_addons import tts_bp
 app.register_blueprint(tts_bp)
+from tibeb_ai_6lang_lab_addon import tibeb_ai_bp
+app.register_blueprint(tibeb_ai_bp)
 app.secret_key = os.environ.get("SECRET_KEY", "biniai_enterprise_v60_super_secret_2026")
 
 DATABASE_URL = os.environ.get("DATABASE_URL")
