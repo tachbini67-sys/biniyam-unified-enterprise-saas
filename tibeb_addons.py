@@ -3,7 +3,7 @@ import os
 import edge_tts
 from flask import Blueprint, request, jsonify, send_file
 
-tts_bp = Blueprint('tts_bp', __name__)
+tts_bp = Blueprint('tts_bp', name)
 
 VOICE_MAP = {
     "am": "am-ET-MekdesNeural",       # አማርኛ
@@ -16,7 +16,7 @@ VOICE_MAP = {
 }
 
 async def _generate_speech(text, voice, output_file):
-    communicate = edge_tts.Communicate(text, voice, rate="-5%", pitch="+0Hz")
+    communicate = edge_tts.Communicate(text, voice)
     await communicate.save(output_file)
 
 @tts_bp.route('/api/speak', methods=['POST'])
@@ -29,11 +29,14 @@ def speak():
         return jsonify({"error": "ምንም ጽሑፍ አልተላከም"}), 400
 
     voice = VOICE_MAP.get(lang, "am-ET-MekdesNeural")
-    os.makedirs("static/audio", exist_ok=True)
-    output_path = f"static/audio/tibeb_voice_{lang}.mp3"
+    os.makedirs("/tmp/audio", exist_ok=True)
+    output_path = f"/tmp/audio/tibeb_voice_{lang}.mp3"
 
     try:
-        asyncio.run(_generate_speech(text, voice, output_path))
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        loop.run_until_complete(_generate_speech(text, voice, output_path))
+        loop.close()
         return send_file(output_path, mimetype="audio/mpeg")
     except Exception as e:
         return jsonify({"error": str(e)}), 500
