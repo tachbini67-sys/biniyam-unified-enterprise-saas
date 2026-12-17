@@ -396,4 +396,4 @@ def add_ai_lab():
     return redirect("/ai_hospital")
 
 # ይህንን አንድ መስመር ከ if __name__ == "__main__": በፊት በ app.py ውስጥ ያስገቡት:
-app.register_blueprint(tibeb_ai_bp)
+
