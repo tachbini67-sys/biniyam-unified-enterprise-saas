@@ -15,6 +15,8 @@ except ImportError:
     psycopg2 = None
 
 app = Flask(__name__)
+from tibeb_addons import tts_bp
+app.register_blueprint(tts_bp)
 app.secret_key = os.environ.get("SECRET_KEY", "biniai_enterprise_v60_super_secret_2026")
 
 DATABASE_URL = os.environ.get("DATABASE_URL")
