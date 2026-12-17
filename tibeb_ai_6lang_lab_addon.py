@@ -8,6 +8,12 @@ from flask import Blueprint, request, session, redirect, render_template_string
 from datetime import datetime
 
 tibeb_ai_bp = Blueprint("tibeb_ai_bp", __name__)
+def get_db():
+    from app import get_db as app_get_db
+    return app_get_db()
+def log_action(*args, **kwargs):
+    from app import log_action as app_log_action
+    return app_log_action(*args, **kwargs)
 
 # 1. ባለ 6 ቋንቋ መዝገበ-ቃላት (6-Language Dictionary)
 TRANSLATIONS = {
