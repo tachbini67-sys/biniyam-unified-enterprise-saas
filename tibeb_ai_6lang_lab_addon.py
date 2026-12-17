@@ -343,31 +343,7 @@ AI_HOSPITAL_HTML = """
   </select>
   <button onclick="speakTibebPage()" style="padding:6px 14px; border-radius:6px; background:#38bdf8; color:#0f172a; font-weight:bold; border:none; cursor:pointer;">አንብብ (Speak)</button>
   <audio id="tibebAudioPlayer" style="display:none;"></audio>
- <script>
-async function speakTibebPage() {
-  const lang = document.getElementById('tibebLangSelect').value;
-  let textToRead = window.getSelection().toString().trim();
-  if (!textToRead) {
-    textToRead = "እንኳን ወደ ጥበብ ቢኒ AI ሆስፒታል በሰላም መጡ።";
-  }
-
-  try {
-    const res = await fetch('/api/speak', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text: textToRead, lang: lang })
-    });
-    if (!res.ok) throw new Error('የድምጽ ስህተት ተፈጥሯል');
-    const blob = await res.blob();
-    const audio = document.getElementById('tibebAudioPlayer');
-    audio.src = URL.createObjectURL(blob);
-    audio.play();
-  } catch (err) {
-    alert(err.message);
-  }
-}
-
-</script>
+ 
 </body>
 </html>"""
 
@@ -391,7 +367,43 @@ def ai_hospital_page():
         AI_HOSPITAL_HTML,
         t=TRANSLATIONS[lang],
         lang=lang,
-        specialties=SPECIALTIES_DATA,
+        specialties=S
+<script>
+const DEFAULT_GREETINGS = {
+  am: "እንኳን ወደ ጥበብ ቢኒ AI ሆስፒታል እና የላቦራቶሪ ሲስተም በሰላም መጡ።",
+  om: "Baga gara sirna hospitaalaa fi laaboraatoorii Tibeb Bini AI nagaan dhuftan.",
+  ti: "እንቋዕ ናብ ጥበብ ቢኒ AI ሆስፒታልን ላቦራቶሪን ሲስተም ብደሓን መጻእኩም።",
+  so: "Ku soo dhawaada nidaamka isbitaalka iyo shaybaarka ee Tibeb Bini AI.",
+  aa: "Tibeb Bini AI hospitaala kee laaboraatoorih maknayti fan nagay temeeten.",
+  ar: "مرحباً بكم في نظام مستشفى ومختبر طِبَبْ بيني للذكاء الاصطناعي.",
+  en: "Welcome to the Tibeb Bini AI Hospital and Laboratory Management System."
+};
+
+async function speakTibebPage() {
+  const lang = document.getElementById('tibebLangSelect').value;
+  let textToRead = window.getSelection().toString().trim();
+  
+  if (!textToRead) {
+    textToRead = DEFAULT_GREETINGS[lang] || DEFAULT_GREETINGS.am;
+  }
+
+  try {
+    const res = await fetch('/api/speak', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: textToRead, lang: lang })
+    });
+    if (!res.ok) throw new Error('የድምጽ ስህተት ተፈጥሯል');
+    const blob = await res.blob();
+    const audio = document.getElementById('tibebAudioPlayer');
+    audio.src = URL.createObjectURL(blob);
+    audio.play();
+  } catch (err) {
+    alert(err.message);
+  }
+}
+</script>
+PECIALTIES_DATA,
         lab_menu=LAB_MENU,
         lab_records=lab_records
     )
