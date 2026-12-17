@@ -343,13 +343,13 @@ AI_HOSPITAL_HTML = """
   </select>
   <button onclick="speakTibebPage()" style="padding:6px 14px; border-radius:6px; background:#38bdf8; color:#0f172a; font-weight:bold; border:none; cursor:pointer;">አንብብ (Speak)</button>
   <audio id="tibebAudioPlayer" style="display:none;"></audio>
-</div>
-
-<script>
+ <script>
 async function speakTibebPage() {
   const lang = document.getElementById('tibebLangSelect').value;
-  const selectedText = window.getSelection().toString().trim();
-  const textToRead = selectedText  document.querySelector('h1, h2')?.innerText  "እንኳን ወደ ጥበብ ቢኒ AI ሆስፒታል በሰላም መጡ።";
+  let textToRead = window.getSelection().toString().trim();
+  if (!textToRead) {
+    textToRead = "እንኳን ወደ ጥበብ ቢኒ AI ሆስፒታል በሰላም መጡ።";
+  }
 
   try {
     const res = await fetch('/api/speak', {
@@ -366,6 +366,7 @@ async function speakTibebPage() {
     alert(err.message);
   }
 }
+
 </script>
 </body>
 </html>"""
