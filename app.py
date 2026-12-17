@@ -17,10 +17,7 @@ except ImportError:
 app = Flask(__name__)
 from tibeb_addons import tts_bp
 app.register_blueprint(tts_bp)
-from tibeb_ai_6lang_lab_addon import tibeb_ai_bp
-app.register_blueprint(tibeb_ai_bp)
 app.secret_key = os.environ.get("SECRET_KEY", "biniai_enterprise_v60_super_secret_2026")
-
 DATABASE_URL = os.environ.get("DATABASE_URL")
 DB_NAME = "biniyam_enterprise_v60.db"
 
@@ -584,6 +581,9 @@ def health():
 def logout():
     session.clear()
     return redirect("/")
+
+from tibeb_ai_6lang_lab_addon import tibeb_ai_bp
+app.register_blueprint(tibeb_ai_bp)
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)), debug=False)
