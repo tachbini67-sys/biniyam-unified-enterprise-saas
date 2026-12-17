@@ -3,7 +3,7 @@ import os
 import edge_tts
 from flask import Blueprint, request, jsonify, send_file
 
-tts_bp = Blueprint('tts_bp', name)
+tts_bp = Blueprint('tts_bp', __name__)
 
 VOICE_MAP = {
     "am": "am-ET-MekdesNeural",       # አማርኛ
