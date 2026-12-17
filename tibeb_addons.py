@@ -1,7 +1,7 @@
 # ==============================================================================
 # ጥበብ BiniAI (Tibeb BiniAI v6.0) - ባለ 7 ቋንቋ Neural Voice, AI Lab & Reminders
 # 7 ቋንቋዎች: አማርኛ, Afaan Oromoo, Qafaraf (አፋርኛ), Soomaali, ትግርኛ, العربية, English
-# Guaranteed Audio Engine: Never returns 0 bytes! Auto-translates & speaks all 7!
+# Includes tts_bp + tibeb_ai_bp + tibeb_reminder_bp (100% Compatible with app.py)
 # ==============================================================================
 
 import os
@@ -27,6 +27,7 @@ except ImportError:
 
 tibeb_ai_bp = Blueprint("tibeb_ai_bp", __name__)
 tibeb_reminder_bp = Blueprint("tibeb_reminder_bp", __name__)
+tts_bp = Blueprint("tts_bp", __name__)
 
 LANG_UI = {
     "am": {
@@ -180,7 +181,6 @@ def row_to_dict(row):
         return {}
 
 def zero_dep_translate(text, target_lang):
-    """Built-in HTTP translator (zero extra pip packages needed) so Amharic translates cleanly into Oromo, Tigrinya, Somali, Afar, Arabic, or English."""
     if not text:
         return text
     has_geez = bool(re.search(r'[\u1200-\u137F]', text))
@@ -302,8 +302,7 @@ def _synthesize_mp3(text, lang):
                 continue
     return None, None
 
-@tibeb_ai_bp.route("/api/speak", methods=["GET", "POST"])
-def speak_natural():
+def _handle_speak_request():
     if request.method == "POST":
         data = request.get_json(silent=True) or {}
         text = str(data.get("text", "")).strip()
@@ -320,8 +319,16 @@ def speak_natural():
         resp = Response(mp3_bytes, mimetype="audio/mpeg")
         resp.headers["X-Voice-Used"] = voice_used or "neural"
         return resp
-    # Return 503 instead of 200 0 bytes so browser fallback triggers immediately!
     return "Audio unavailable", 503
+
+@tibeb_ai_bp.route("/api/speak", methods=["GET", "POST"])
+def speak_natural():
+    return _handle_speak_request()
+
+@tts_bp.route("/api/tts", methods=["GET", "POST"])
+@tts_bp.route("/tts", methods=["GET", "POST"])
+def speak_tts_alias():
+    return _handle_speak_request()
 
 VOICE_JS = """
 <audio id="tibebAudioPlayer" style="display:none;"></audio>
