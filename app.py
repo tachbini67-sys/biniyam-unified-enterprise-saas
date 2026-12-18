@@ -2861,7 +2861,211 @@ def saas_admin_toggle(tenant_id):
     db.close()
     return redirect(url_for("saas_admin"))
 
+# ============================================================
+# HOSPITAL UPGRADE PACK: 7-Lang, 10 Specialists, 13 Labs, AI Q&A
+# Paste right ABOVE: if __name__ == "__main__":
+# ============================================================
+from flask import request, jsonify
 
+HOSPITAL_LANGS = [
+    ("am", "አማርኛ"),
+    ("om", "Afaan Oromo"),
+    ("so", "Soomaali"),
+    ("ti", "ትግርኛ"),
+    ("aa", "Qafár af"),
+    ("en", "English"),
+    ("ar", "العربية"),
+]
+
+HOSPITAL_SPECIALISTS = [
+    ("1. Internal Medicine", "ውስጥ ደዌ ስፔሻሊስት"),
+    ("2. Pediatrics", "የሕፃናት ሕክምና ስፔሻሊስት"),
+    ("3. Obstetrics & Gynecology", "የማህፀንና ጽንስ ስፔሻሊስት"),
+    ("4. General Surgery", "ጠቅላላ ቀዶ ጥገና ስፔሻሊስት"),
+    ("5. Cardiology", "የልብ ሕክምና ስፔሻሊስት"),
+    ("6. Neurology", "የነርቭ ሕክምና ስፔሻሊስት"),
+    ("7. Orthopedics", "የአጥንትና መገጣጠሚያ ስፔሻሊስት"),
+    ("8. Dermatology", "የቆዳ ሕክምና ስፔሻሊስት"),
+    ("9. Ophthalmology", "የዓይን ሕክምና ስፔሻሊስት"),
+    ("10. Psychiatry & Mental Health", "የአእምሮ ሕክምና ስፔሻሊስት"),
+]
+
+HOSPITAL_LAB_DEPARTMENTS = [
+    "1. Hematology (CBC & Blood Film)",
+    "2. Clinical Chemistry (Organ Function)",
+    "3. Microbiology & Culture",
+    "4. Serology & Immunology",
+    "5. Urinalysis & Body Fluids",
+    "6. Parasitology & Stool Exam",
+    "7. Histopathology & Cytology",
+    "8. Molecular Biology / PCR",
+    "9. Blood Bank & Cross-Match",
+    "10. Endocrinology & Hormones",
+    "11. Coagulation & Hemostasis",
+    "12. Toxicology & Drug Screening",
+    "13. Radiology & Imaging Lab",
+]
+
+HOSPITAL_UI_TITLES = {
+    "am": ("የሆስፒታል ተጨማሪ አገልግሎቶች", "10 ስፔሻሊስቶች", "13 የላብራቶሪ ክፍሎች", "AI የህክምና ጥያቄና መልስ", "ምልክት ወይም ጥያቄዎን ይጻፉ...", "ጠይቅ"),
+    "om": ("Tajaajila Dabalataa Hospitaalaa", "Ispeeshaalistiwwan 10", "Kutaalee Laaboraatoorii 13", "Gaaffii fi Deebii Yaalaa AI", "Mallattoo ykn gaaffii barreessi...", "Gaafadhu"),
+    "so": ("Adeegyada Dheeraadka ah ee Isbitaalka", "10 Takhasusle", "13 Qaybood oo Shaybaar", "Su'aalaha & Jawaabaha Caafimaadka AI", "Qor calaamad ama su'aal...", "Weydii"),
+    "ti": ("ተወሳኺ ኣገልግሎት ሆስፒታል", "10 ስፔሻሊስታት", "13 ክፍልታት ላቦራቶሪ", "AI ሕቶን መልስን ሕክምና", "ምልክት ወይ ሕቶኹም ጽሓፉ...", "ሕተት"),
+    "aa": ("Isbitaal Ossok Qaxxa", "10 Speshaliista", "13 Laaboraatoorii", "AI Qaafiyat Esseroh Gacsa", "Essero uktub...", "Essor"),
+    "en": ("Hospital Enhanced Services", "10 Medical Specialists", "13 Lab Departments", "AI Medical Q&A", "Describe symptoms or ask a question...", "Ask AI"),
+    "ar": ("خدمات المستشفى الإضافية", "10 أخصائيين طبيين", "13 قسم مختبر", "الأسئلة والأجوبة الطبية بالذكاء الاصطناعي", "اكتب الأعراض أو سؤالك...", "اسأل"),
+}
+
+
+@app.route("/hospital/ai-qa", methods=["POST"])
+def hospital_ai_qa():
+    data = request.get_json(silent=True) or {}
+    q = (data.get("question") or "").strip().lower()
+    lang = data.get("lang") or session.get("lang") or "am"
+
+    if not q:
+        return jsonify({"answer": "Please enter a symptom or medical question. / እባክዎ ጥያቄዎን ያስገቡ።"}), 400
+
+    # Smart built-in triage rules (works offline without API keys)
+    if any(k in q for k in ["fever", "ትኩሳት", "malaria", "ወባ", "chills"]):
+        ans = (
+            "Possible causes include Malaria, Typhoid, or Viral infection. "
+            "Recommended Lab: Hematology (CBC) & Parasitology/Blood Film. "
+            "Specialist: Internal Medicine. Seek urgent care if temperature exceeds 39°C."
+        )
+    elif any(k in q for k in ["chest", "heart", "ደረት", "ልብ", "breath", "ትንፋሽ"]):
+        ans = (
+            "Chest pain or shortness of breath requires immediate evaluation. "
+            "Recommended Lab: ECG / Cardiac enzymes & Radiology. "
+            "Specialist: Cardiology / Emergency Medicine."
+        )
+    elif any(k in q for k in ["child", "baby", "ሕፃን", "ልጅ", "pediatric"]):
+        ans = (
+            "For infants and children, consult our Pediatrics Specialist immediately "
+            "if there is high fever, dehydration, or persistent vomiting."
+        )
+    elif any(k in q for k in ["preg", "እርግዝና", "ማህፀን", "maternal", "obgyn"]):
+        ans = (
+            "Please visit Obstetrics & Gynecology (OB/GYN) for prenatal, maternal, "
+            "or gynecological care. Recommended Lab: Urinalysis & Hematology."
+        )
+    elif any(k in q for k in ["skin", "rash", "ቆዳ", "ሽፍታ"]):
+        ans = (
+            "Skin rashes or itching are best evaluated by our Dermatology Specialist. "
+            "Keep the area clean and avoid self-medicating with strong steroids."
+        )
+    else:
+        ans = (
+            f"Thank you for your question ({lang.upper()}). Based on your query, "
+            "we recommend booking a consultation with Internal Medicine and requesting "
+            "basic screening at our Hematology or Clinical Chemistry lab. "
+            "Note: This AI assistant provides general guidance only, not a medical diagnosis."
+        )
+
+    return jsonify({"answer": ans})
+
+
+@app.after_request
+def inject_hospital_features(response):
+    try:
+        if request.path != "/hospital":
+            return response
+        if response.status_code != 200 or "text/html" not in response.content_type:
+            return response
+
+        # Update language if ?lang=xx is clicked
+        req_lang = request.args.get("lang")
+        valid_codes = {c for c, _ in HOSPITAL_LANGS}
+        if req_lang in valid_codes:
+            session["lang"] = req_lang
+        lang = session.get("lang", "en")
+        if lang not in valid_codes:
+            lang = "en"
+
+        title, spec_t, lab_t, qa_t, placeholder, btn_t = HOSPITAL_UI_TITLES[lang]
+        text_dir = "rtl" if lang == "ar" else "ltr"
+
+        lang_btns = "".join(
+            f'<a href="/hospital?lang={code}" style="padding:5px 10px;border-radius:6px;'
+            f'text-decoration:none;font-size:12px;font-weight:600;'
+            f'background:{"#0d6efd" if code == lang else "#e9ecef"};'
+            f'color:{"#fff" if code == lang else "#212529"};">{label}</a>'
+            for code, label in HOSPITAL_LANGS
+        )
+
+        spec_items = "".join(
+            f'<div style="padding:8px 10px;background:#f8f9fa;border-left:3px solid #0d6efd;'
+            f'border-radius:4px;font-size:13px;"><strong>{en}</strong><br>'
+            f'<span style="color:#555;font-size:12px;">{am}</span></div>'
+            for en, am in HOSPITAL_SPECIALISTS
+        )
+
+        lab_items = "".join(
+            f'<div style="padding:7px 10px;background:#f8fafc;border:1px solid #cbd5e1;'
+            f'border-radius:4px;font-size:12.5px;">{lab}</div>'
+            for lab in HOSPITAL_LAB_DEPARTMENTS
+        )
+
+        widget = f"""
+<div id="hospital-upgrade-panel" dir="{text_dir}" style="max-width:1100px;margin:24px auto;padding:20px;font-family:system-ui,-apple-system,sans-serif;background:#ffffff;border:1px solid #dee2e6;border-radius:12px;box-shadow:0 4px 12px rgba(0,0,0,0.06);">
+  <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;margin-bottom:18px;border-bottom:1px solid #e9ecef;padding-bottom:12px;">
+    <h2 style="margin:0;font-size:18px;color:#0f172a;">{title}</h2>
+    <div style="display:flex;flex-wrap:wrap;gap:6px;">{lang_btns}</div>
+  </div>
+
+  <div style="margin-bottom:20px;">
+    <h3 style="margin:0 0 10px;font-size:15px;color:#0d6efd;">{spec_t}</h3>
+    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px;">
+      {spec_items}
+    </div>
+  </div>
+
+  <div style="margin-bottom:20px;">
+    <h3 style="margin:0 0 10px;font-size:15px;color:#198754;">{lab_t}</h3>
+    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px;">
+      {lab_items}
+    </div>
+  </div>
+
+  <div style="background:#f1f5f9;padding:14px;border-radius:8px;">
+    <h3 style="margin:0 0 8px;font-size:15px;color:#0f172a;">{qa_t}</h3>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <input id="hosp-ai-input" type="text" placeholder="{placeholder}" style="flex:1;min-width:200px;padding:9px 12px;border:1px solid #cbd5e1;border-radius:6px;font-size:13px;" />
+      <button type="button" onclick="askHospitalAI()" style="padding:9px 18px;background:#0d6efd;color:#fff;border:none;border-radius:6px;font-size:13px;font-weight:600;cursor:pointer;">{btn_t}</button>
+    </div>
+    <div id="hosp-ai-output" style="margin-top:10px;font-size:13px;color:#1e293b;line-height:1.5;"></div>
+  </div>
+</div>
+<script>
+async function askHospitalAI() {{
+  const input = document.getElementById("hosp-ai-input");
+  const out = document.getElementById("hosp-ai-output");
+  const q = input.value.trim();
+  if (!q) return;
+  out.textContent = "...";
+  try {{
+    const res = await fetch("/hospital/ai-qa", {{
+      method: "POST",
+      headers: {{"Content-Type": "application/json"}},
+      body: JSON.stringify({{question: q, lang: "{lang}"}})
+    }});
+    const data = await res.json();
+    out.textContent = data.answer || "Error";
+  }} catch (e) {{
+    out.textContent = "Connection error. Please try again.";
+  }}
+}}
+</script>
+"""
+        html = response.get_data(as_text=True)
+        if "</body>" in html:
+            html = html.replace("</body>", widget + "</body>", 1)
+        else:
+            html += widget
+        response.set_data(html)
+    except Exception:
+        pass
+    return response
 if __name__ == "__main__":
     init_db()
     port = int(os.environ.get("PORT", 5000))
