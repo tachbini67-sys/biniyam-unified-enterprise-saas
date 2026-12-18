@@ -1,207 +1,232 @@
+import os
 import sqlite3
-from flask import Blueprint, request, jsonify, render_template_string
+import tempfile
 from datetime import datetime
+from flask import Blueprint, request, jsonify, send_file
 
-# Flask Blueprint መፍጠር (ከዋናው app.py ጋር ለማዋሃድ)
-tibeb_bp = Blueprint('tibeb_addons', __name__)
-DB_NAME = "biniai_enterprise.db"  # በ app.py የምትጠቀመውን የDB ስም እዚህ መቀየር ትችላለህ
+# የ 7 ቋንቋዎች ድምፅ (TTS) ላይብረሪ — ካልተጫነ በሰላም እንዲያልፍ try/except ተደርጓል
+try:
+    from gtts import gTTS
+    HAS_GTTS = True
+except ImportError:
+    HAS_GTTS = False
 
-def get_db_connection():
-    conn = sqlite3.connect(DB_NAME)
+DB_PATH = os.environ.get("BINIAI_DB_PATH", "biniyam_enterprise.db")
+
+def get_db():
+    conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
     return conn
 
 def init_tibeb_tables():
-    """የዶክተሮች እና የላብራቶሪ ሰንጠረዦችን (Tables) በSQLite ውስጥ መፍጠር"""
-    conn = get_db_connection()
-    cursor = conn.cursor()
+    """የዶክተሮች፣ የ13 ላብራቶሪ ምርመራዎች እና የሪማይንደር ሰንጠረዦችን ይፈጥራል"""
+    conn = get_db()
+    cur = conn.cursor()
 
     # 1. የዶክተሮች መመዝገቢያ ሰንጠረዥ
-    cursor.execute('''
+    cur.execute("""
         CREATE TABLE IF NOT EXISTS doctors (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             full_name TEXT NOT NULL,
             specialty TEXT NOT NULL,
-            license_number TEXT UNIQUE NOT NULL,
+            license_no TEXT UNIQUE,
             phone TEXT,
             email TEXT,
-            status TEXT DEFAULT 'Active',
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            hospital TEXT DEFAULT 'BINIAI Health',
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP
         )
-    ''')
+    """)
 
-    # 2. የላብራቶሪ ምርመራዎች (Catalog / Templates) ሰንጠረዥ
-    cursor.execute('''
-        CREATE TABLE IF NOT EXISTS lab_tests (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            test_code TEXT UNIQUE NOT NULL,
-            test_name TEXT NOT NULL,
-            category TEXT NOT NULL,
-            price REAL DEFAULT 0.0,
-            normal_range TEXT
-        )
-    ''')
-
-    # 3. የታካሚዎች የላብራቶሪ ትዕዛዝ እና ውጤት ሰንጠረዥ
-    cursor.execute('''
+    # 2. የላብራቶሪ ምርመራ ውጤቶች ሰንጠረዥ
+    cur.execute("""
         CREATE TABLE IF NOT EXISTS lab_orders (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             patient_name TEXT NOT NULL,
             doctor_id INTEGER,
-            test_id INTEGER NOT NULL,
+            test_code TEXT NOT NULL,
+            test_name TEXT NOT NULL,
             result_value TEXT,
             status TEXT DEFAULT 'Pending',
-            ordered_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            FOREIGN KEY (doctor_id) REFERENCES doctors (id),
-            FOREIGN KEY (test_id) REFERENCES lab_tests (id)
+            notes TEXT,
+            ordered_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (doctor_id) REFERENCES doctors(id)
         )
-    ''')
+    """)
 
-    # ነባሪ (Default) የላብራቶሪ ምርመራዎችን ማስገባት (ባዶ ከሆነ ብቻ)
-    default_tests = [
-        ('CBC-01', 'Complete Blood Count (CBC)', 'Hematology', 350.0, 'WBC: 4.5-11.0'),
-        ('FBS-02', 'Fasting Blood Sugar (FBS)', 'Chemistry', 150.0, '70-100 mg/dL'),
-        ('LIP-03', 'Lipid Profile', 'Chemistry', 500.0, 'Total Chol < 200 mg/dL'),
-        ('URI-04', 'Urinalysis (U/A)', 'Microscopy', 120.0, 'Negative'),
-        ('TFT-05', 'Thyroid Function Test (TSH)', 'Hormones', 650.0, '0.4-4.0 mIU/L')
-    ]
-    cursor.executemany('''
-        INSERT OR IGNORE INTO lab_tests (test_code, test_name, category, price, normal_range)
-        VALUES (?, ?, ?, ?, ?)
-    ''', default_tests)
+    # 3. የሪማይንደር ሰንጠረዥ
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS reminders (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            title TEXT NOT NULL,
+            message TEXT,
+            remind_at TEXT NOT NULL,
+            channel TEXT DEFAULT 'app',
+            is_done INTEGER DEFAULT 0,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
 
     conn.commit()
     conn.close()
 
-# --- API Routes: ዶክተሮች ---
 
-@tibeb_bp.route('/api/doctors', methods=['GET'])
+# ============================================================
+# 13 የላብራቶሪ ምርመራዎች (Standard 13 Lab Panel)
+# ============================================================
+LAB_TESTS_13 = [
+    {"code": "CBC",  "name": "Complete Blood Count (CBC)",          "category": "Hematology",     "unit": "panel"},
+    {"code": "FBS",  "name": "Fasting Blood Sugar (FBS)",           "category": "Biochemistry",   "unit": "mg/dL"},
+    {"code": "HBA1C","name": "Hemoglobin A1c (HbA1c)",              "category": "Biochemistry",   "unit": "%"},
+    {"code": "LIPID","name": "Lipid Profile (Total/HDL/LDL/TG)",    "category": "Biochemistry",   "unit": "mg/dL"},
+    {"code": "LFT",  "name": "Liver Function Test (ALT/AST/ALP)",   "category": "Biochemistry",   "unit": "U/L"},
+    {"code": "RFT",  "name": "Renal Function Test (Creatinine/BUN)","category": "Biochemistry",   "unit": "mg/dL"},
+    {"code": "UA",   "name": "Urinalysis (Urine Routine)",          "category": "Clinical Path.", "unit": "qualitative"},
+    {"code": "STOOL","name": "Stool Examination (O&P)",             "category": "Parasitology",   "unit": "qualitative"},
+    {"code": "MAL",  "name": "Malaria Rapid Test / Blood Film",     "category": "Microbiology",   "unit": "pos/neg"},
+    {"code": "WIDAL","name": "Widal & Weil-Felix Test",             "category": "Serology",       "unit": "titer"},
+    {"code": "HPYL", "name": "H. pylori Antigen/Antibody",          "category": "Serology",       "unit": "pos/neg"},
+    {"code": "TSH",  "name": "Thyroid Stimulating Hormone (TSH)",   "category": "Endocrinology",  "unit": "mIU/L"},
+    {"code": "CRP",  "name": "C-Reactive Protein (CRP) / ESR",      "category": "Immunology",     "unit": "mg/L"},
+]
+
+LAB_TEST_MAP = {t["code"]: t for t in LAB_TESTS_13}
+
+
+# ============================================================
+# ባለ 7 ቋንቋ ድምፅ (7-Language TTS Config)
+# ============================================================
+SUPPORTED_TTS_LANGS = {
+    "am": {"name": "አማርኛ (Amharic)",    "gtts_code": "am"},
+    "en": {"name": "English",             "gtts_code": "en"},
+    "om": {"name": "Afaan Oromoo",        "gtts_code": "en"},  # gTTS ቀጥታ ካልደገፈው fallback
+    "ti": {"name": "ትግርኛ (Tigrinya)",   "gtts_code": "am"},  # fallback ወደ አማርኛ ድምፅ
+    "so": {"name": "Soomaali",            "gtts_code": "so"},
+    "ar": {"name": "العربية (Arabic)",    "gtts_code": "ar"},
+    "fr": {"name": "Français (French)",   "gtts_code": "fr"},
+}
+
+
+# ============================================================
+# BLUEPRINT 1: tibeb_ai_bp (AI, ዶክተሮች እና 13 ላብራቶሪ)
+# ============================================================
+tibeb_ai_bp = Blueprint("tibeb_ai", __name__, url_prefix="/api/tibeb")
+
+@tibeb_ai_bp.route("/status", methods=["GET"])
+def ai_status():
+    return jsonify({
+        "status": "online",
+        "module": "BINIAI Enterprise v6.0 - tibeb_addons",
+        "lab_tests_count": len(LAB_TESTS_13),
+        "tts_languages": list(SUPPORTED_TTS_LANGS.keys()),
+        "gtts_available": HAS_GTTS
+    })
+
+# --- የዶክተሮች መመዝገቢያ (Doctors CRUD) ---
+@tibeb_ai_bp.route("/doctors", methods=["GET"])
 def list_doctors():
-    conn = get_db_connection()
-    doctors = conn.execute('SELECT * FROM doctors ORDER BY id DESC').fetchall()
+    conn = get_db()
+    rows = conn.execute("SELECT * FROM doctors ORDER BY id DESC").fetchall()
     conn.close()
-    return jsonify([dict(doc) for doc in doctors])
+    return jsonify([dict(r) for r in rows])
 
-@tibeb_bp.route('/api/doctors/register', methods=['POST'])
+@tibeb_ai_bp.route("/doctors/register", methods=["POST"])
 def register_doctor():
-    data = request.get_json() or request.form
-    full_name = data.get('full_name')
-    specialty = data.get('specialty')
-    license_number = data.get('license_number')
-    phone = data.get('phone', '')
-    email = data.get('email', '')
+    data = request.get_json(silent=True) or {}
+    full_name = (data.get("full_name") or "").strip()
+    specialty = (data.get("specialty") or "").strip()
+    if not full_name or not specialty:
+        return jsonify({"error": "full_name እና specialty መሞላት አለባቸው"}), 400
 
-    if not all([full_name, specialty, license_number]):
-        return jsonify({'error': 'እባክህ ስም፣ ስፔሻሊቲ እና የፍቃድ ቁጥር አስገባ!'}), 400
-
+    conn = get_db()
     try:
-        conn = get_db_connection()
-        cursor = conn.cursor()
-        cursor.execute('''
-            INSERT INTO doctors (full_name, specialty, license_number, phone, email)
-            VALUES (?, ?, ?, ?, ?)
-        ''', (full_name, specialty, license_number, phone, email))
+        cur = conn.execute(
+            """INSERT INTO doctors (full_name, specialty, license_no, phone, email, hospital)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            (
+                full_name,
+                specialty,
+                data.get("license_no"),
+                data.get("phone"),
+                data.get("email"),
+                data.get("hospital", "BINIAI Health"),
+            ),
+        )
         conn.commit()
-        new_id = cursor.lastrowid
-        conn.close()
-        return jsonify({'message': 'ዶክተሩ በተሳካ ሁኔታ ተመዝግቧል', 'id': new_id}), 201
+        doc_id = cur.lastrowid
     except sqlite3.IntegrityError:
-        return jsonify({'error': 'ይህ የፍቃድ ቁጥር (License Number) ቀድሞ ተመዝግቧል!'}), 409
-
-# --- API Routes: ላብራቶሪ ምርመራዎች ---
-
-@tibeb_bp.route('/api/lab/tests', methods=['GET'])
-def list_lab_tests():
-    conn = get_db_connection()
-    tests = conn.execute('SELECT * FROM lab_tests ORDER BY category, test_name').fetchall()
-    conn.close()
-    return jsonify([dict(t) for t in tests])
-
-@tibeb_bp.route('/api/lab/tests/add', methods=['POST'])
-def add_lab_test():
-    data = request.get_json() or request.form
-    try:
-        conn = get_db_connection()
-        conn.execute('''
-            INSERT INTO lab_tests (test_code, test_name, category, price, normal_range)
-            VALUES (?, ?, ?, ?, ?)
-        ''', (
-            data.get('test_code'),
-            data.get('test_name'),
-            data.get('category', 'General'),
-            float(data.get('price', 0.0)),
-            data.get('normal_range', 'N/A')
-        ))
-        conn.commit()
         conn.close()
-        return jsonify({'message': 'አዲስ የላብራቶሪ ምርመራ ታክሏል'}), 201
-    except Exception as e:
-        return jsonify({'error': str(e)}), 400
-
-@tibeb_bp.route('/api/lab/orders', methods=['GET', 'POST'])
-def manage_lab_orders():
-    conn = get_db_connection()
-    if request.method == 'POST':
-        data = request.get_json() or request.form
-        cursor = conn.cursor()
-        cursor.execute('''
-            INSERT INTO lab_orders (patient_name, doctor_id, test_id, result_value, status)
-            VALUES (?, ?, ?, ?, ?)
-        ''', (
-            data.get('patient_name'),
-            data.get('doctor_id'),
-            data.get('test_id'),
-            data.get('result_value', ''),
-            data.get('status', 'Pending')
-        ))
-        conn.commit()
-        order_id = cursor.lastrowid
-        conn.close()
-        return jsonify({'message': 'የላብራቶሪ ትዕዛዝ ተፈጥሯል', 'order_id': order_id}), 201
-
-    orders = conn.execute('''
-        SELECT o.id, o.patient_name, d.full_name AS doctor_name, t.test_name,
-               o.result_value, t.normal_range, o.status, o.ordered_at
-        FROM lab_orders o
-        LEFT JOIN doctors d ON o.doctor_id = d.id
-        JOIN lab_tests t ON o.test_id = t.id
-        ORDER BY o.ordered_at DESC
-    ''').fetchall()
+        return jsonify({"error": "ይህ የፍቃድ ቁጥር (license_no) ቀድሞ ተመዝግቧል"}), 409
     conn.close()
-    return jsonify([dict(row) for row in orders])
+    return jsonify({"message": "ዶክተሩ በተሳካ ሁኔታ ተመዝግቧል", "id": doc_id}), 201
 
-# --- ቀላል Dashboard (በብራውዘር ለመሞከር) ---
+# --- 13 የላብራቶሪ ምርመራዎች (Lab Tests & Orders) ---
+@tibeb_ai_bp.route("/labs", methods=["GET"])
+def get_lab_tests():
+    return jsonify({"count": len(LAB_TESTS_13), "tests": LAB_TESTS_13})
 
-@tibeb_bp.route('/tibeb-admin')
-def tibeb_dashboard():
-    html = """
-    <!DOCTYPE html>
-    <html lang="am">
-    <head>
-        <meta charset="UTF-8">
-        <title>BINIAI Enterprise v6.0 - Tibeb Addons</title>
-        <style>
-            body { font-family: sans-serif; margin: 24px; background: #f4f6f9; color: #222; }
-            .card { background: #fff; padding: 20px; border-radius: 8px; box-shadow: 0 2px 5px rgba(0,0,0,0.08); margin-bottom: 20px; }
-            h2 { color: #1a73e8; margin-top: 0; }
-            code { background: #eee; padding: 2px 6px; border-radius: 4px; }
-        </style>
-    </head>
-    <body>
-        <div class="card">
-            <h2>BINIAI Enterprise v6.0 — Tibeb Addons ንቁ ነው!</h2>
-            <p>ይህ ሞጁል የዶክተሮች መመዝገቢያ እና ተጨማሪ የላብራቶሪ ምርመራዎችን ያቀርባል።</p>
-            <ul>
-                <li>ዶክተሮችን ለማየት: <code>GET /api/doctors</code></li>
-                <li>ዶክተር ለመመዝገብ: <code>POST /api/doctors/register</code></li>
-                <li>የላብራቶሪ ዓይነቶች: <code>GET /api/lab/tests</code></li>
-                <li>የላብራቶሪ ትዕዛዞች: <code>GET / POST /api/lab/orders</code></li>
-            </ul>
-        </div>
-    </body>
-    </html>
-    """
-    return render_template_string(html)
+@tibeb_ai_bp.route("/labs/order", methods=["POST"])
+def order_lab_test():
+    data = request.get_json(silent=True) or {}
+    patient_name = (data.get("patient_name") or "").strip()
+    test_code = (data.get("test_code") or "").strip().upper()
+    if not patient_name or test_code not in LAB_TEST_MAP:
+        return jsonify({"error": "ትክክለኛ patient_name እና ከ13ቱ አንዱን test_code ያስገቡ"}), 400
 
-# ፋይሉ ሲጠራ ሰንጠረዦቹ በራሳቸው እንዲፈጠሩ
-init_tibeb_tables()
+    test_info = LAB_TEST_MAP[test_code]
+    conn = get_db()
+    cur = conn.execute(
+        """INSERT INTO lab_orders (patient_name, doctor_id, test_code, test_name, result_value, notes)
+           VALUES (?, ?, ?, ?, ?, ?)""",
+        (
+            patient_name,
+            data.get("doctor_id"),
+            test_code,
+            test_info["name"],
+            data.get("result_value"),
+            data.get("notes"),
+        ),
+    )
+    conn.commit()
+    order_id = cur.lastrowid
+    conn.close()
+    return jsonify({"message": "የላብራቶሪ ትዕዛዝ ተመዝግቧል", "order_id": order_id, "test": test_info}), 201
+
+@tibeb_ai_bp.route("/labs/orders", methods=["GET"])
+def list_lab_orders():
+    conn = get_db()
+    rows = conn.execute("SELECT * FROM lab_orders ORDER BY id DESC").fetchall()
+    conn.close()
+    return jsonify([dict(r) for r in rows])
+
+
+# ============================================================
+# BLUEPRINT 2: tibeb_reminder_bp (የቀጠሮ እና የስራ ማስታወሻ)
+# ============================================================
+tibeb_reminder_bp = Blueprint("tibeb_reminder", __name__, url_prefix="/api/reminders")
+
+@tibeb_reminder_bp.route("/", methods=["GET"])
+def list_reminders():
+    conn = get_db()
+    rows = conn.execute("SELECT * FROM reminders ORDER BY remind_at ASC").fetchall()
+    conn.close()
+    return jsonify([dict(r) for r in rows])
+
+@tibeb_reminder_bp.route("/add", methods=["POST"])
+def add_reminder():
+    data = request.get_json(silent=True) or {}
+    title = (data.get("title") or "").strip()
+    remind_at = (data.get("remind_at") or datetime.utcnow().isoformat()).strip()
+    if not title:
+        return jsonify({"error": "title መሞላት አለበት"}), 400
+
+    conn = get_db()
+    cur = conn.execute(
+        "INSERT INTO reminders (title, message, remind_at, channel) VALUES (?, ?, ?, ?)",
+        (title, data.get("message", ""), remind_at, data.get("channel", "app")),
+    )
+    conn.commit()
+    rem_id = cur.lastrowid
+    conn.close()
+    return jsonify({"message": "ማስታወሻ ተመዝግቧል", "id": rem_id}), 201
+
+@tibeb_reminder_bp.route("/
