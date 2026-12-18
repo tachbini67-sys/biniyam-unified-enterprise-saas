@@ -4,7 +4,7 @@ from datetime import datetime
 from flask import Flask, request, redirect, url_for, render_template_string, jsonify
 
 app = Flask(__name__)
-DB_NAME = "bini_enterprise.db"
+DB_NAME = "bini_enterprise_65.db"
 
 def get_db():
     conn = sqlite3.connect(DB_NAME)
