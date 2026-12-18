@@ -3066,7 +3066,153 @@ async function askHospitalAI() {{
     except Exception:
         pass
     return response
-if __name__ == "__main__":
+# ==========================================
+# AI MEDICATION & APPOINTMENT REMINDER MODULE
+# ==========================================
+import urllib.parse
+from datetime import datetime
+
+def init_reminders_db():
+    conn = get_db_connection()
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS medication_reminders (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            patient_name TEXT NOT NULL,
+            phone TEXT NOT NULL,
+            mrn TEXT DEFAULT '',
+            medication TEXT NOT NULL,
+            reminder_time TEXT NOT NULL,
+            appointment_date TEXT NOT NULL,
+            language TEXT DEFAULT 'English',
+            channel TEXT DEFAULT 'WhatsApp',
+            message_text TEXT NOT NULL,
+            whatsapp_url TEXT DEFAULT '',
+            telegram_url TEXT DEFAULT '',
+            status TEXT DEFAULT 'Sent',
+            created_at TEXT NOT NULL
+        )
+    """)
+    conn.commit()
+    conn.close()
+
+try:
+    init_reminders_db()
+except Exception:
+    pass
+
+REMINDER_TEMPLATES = {
+    "አማርኛ": "ሰላም {name}፣ የመድኃኒትዎን ({med}) ሰዓት ({time}) እንዳይረሱ እና የቀጣይ ቀጠሮዎን ቀን ({appt}) እናስታውሳለን። - Tibeb BiniAI",
+    "Afaan Oromo": "Nagaa {name}, yeroo qoricha keetii ({med}) sa'aatii ({time}) fi guyyaa beellama itti aanuu ({appt}) akka hin daganne si yaadachiisna. - Tibeb BiniAI",
+    "Soomaali": "Salaan {name}, waxaan ku xasuusinaynaa waqtiga dawadaada ({med}) ee ({time}) iyo taariikhda ballantaada xigta ({appt}). - Tibeb BiniAI",
+    "ትግርኛ": "ሰላም {name}፣ ሰዓት መድሃኒትኩም ({med}) ({time}) ከይትርስዑን ቀጻሊ ቆጸራኹም ({appt}) ነዘኻኽር። - Tibeb BiniAI",
+    "Qafár af": "Nagay {name}, koo dawaa wakti ({med}) ({time}) kee ciggiltah ayro ({appt}) kassita. - Tibeb BiniAI",
+    "English": "Hello {name}, reminder for your medication ({med}) at {time} and your next appointment on {appt}. - Tibeb BiniAI",
+    "العربية": "مرحباً {name}، تذكير بموعد الدواء ({med}) الساعة {time} وموعدك القادم في {appt}. - Tibeb BiniAI",
+}
+
+def build_reminder_message(name, med, reminder_time, appt_date, language):
+    template = REMINDER_TEMPLATES.get(language, REMINDER_TEMPLATES["English"])
+    return template.format(
+        name=name.strip(),
+        med=med.strip(),
+        time=reminder_time.strip(),
+        appt=appt_date.strip()
+    )
+
+def clean_phone_for_links(phone):
+    digits = "".join(ch for ch in phone if ch.isdigit())
+    if digits.startswith("0") and len(digits) == 10:
+        digits = "251" + digits[1:]
+    return digits
+
+def send_sms_api_reminder(phone, message):
+    """
+    Hook for external SMS/API gateway (e.g., Ethio telecom / Twilio / custom webhook).
+    Configure SMS_API_URL and SMS_API_KEY in environment variables when ready.
+    """
+    api_url = os.environ.get("SMS_API_URL", "").strip()
+    api_key = os.environ.get("SMS_API_KEY", "").strip()
+    if not api_url:
+        return {"ok": False, "mode": "simulated"}
+    try:
+        payload = json.dumps({"to": phone, "message": message}).encode("utf-8")
+        req = urllib.request.Request(
+            api_url,
+            data=payload,
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {api_key}" if api_key else ""
+            },
+            method="POST"
+        )
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            return {"ok": 200 <= resp.status < 300, "mode": "live"}
+    except Exception as e:
+        return {"ok": False, "mode": "error", "error": str(e)}
+
+@app.route("/hospital/reminders/add", methods=["POST"])
+def add_medication_reminder():
+    init_reminders_db()
+    name = (request.form.get("patient_name") or "").strip()
+    phone = (request.form.get("phone") or "").strip()
+    mrn = (request.form.get("mrn") or "").strip()
+    medication = (request.form.get("medication") or "").strip()
+    reminder_time = (request.form.get("reminder_time") or "").strip()
+    appointment_date = (request.form.get("appointment_date") or "").strip()
+    language = (request.form.get("language") or "አማርኛ").strip()
+    channel = (request.form.get("channel") or "WhatsApp").strip()
+
+    if not (name and phone and medication and reminder_time and appointment_date):
+        flash("እባክዎ የታካሚ ስም፣ ስልክ፣ መድኃኒት፣ ሰዓት እና የቀጠሮ ቀን ያሟሉ።", "error")
+        return redirect(url_for("hospital") + "#reminders")
+
+    msg = build_reminder_message(name, medication, reminder_time, appointment_date, language)
+    encoded_msg = urllib.parse.quote(msg)
+    clean_phone = clean_phone_for_links(phone)
+
+    whatsapp_url = f"https://wa.me/{clean_phone}?text={encoded_msg}" if clean_phone else f"https://wa.me/?text={encoded_msg}"
+    telegram_url = f"https://t.me/share/url?url={urllib.parse.quote('https://biniyam-unified-enterprise-saas.onrender.com/hospital')}&text={encoded_msg}"
+
+    status = "Sent"
+    if channel == "SMS/API":
+        res = send_sms_api_reminder(phone, msg)
+        status = "Sent" if res.get("ok") or res.get("mode") == "simulated" else "Missed"
+
+    conn = get_db_connection()
+    conn.execute("""
+        INSERT INTO medication_reminders (
+            patient_name, phone, mrn, medication, reminder_time,
+            appointment_date, language, channel, message_text,
+            whatsapp_url, telegram_url, status, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    """, (
+        name, phone, mrn, medication, reminder_time,
+        appointment_date, language, channel, msg,
+        whatsapp_url, telegram_url, status,
+        datetime.now().strftime("%Y-%m-%d %H:%M")
+    ))
+    conn.commit()
+    conn.close()
+
+    flash(f"ማስታወሻ ለ {name} በ {language} ተዘጋጅቷል ({channel})።", "success")
+    return redirect(url_for("hospital") + "#reminders")
+
+@app.route("/hospital/reminders/<int:reminder_id>/status", methods=["POST"])
+def update_reminder_status(reminder_id):
+    init_reminders_db()
+    new_status = (request.form.get("status") or "Sent").strip()
+    if new_status not in ("Sent", "Taken", "Missed"):
+        new_status = "Sent"
+
+    conn = get_db_connection()
+    conn.execute(
+        "UPDATE medication_reminders SET status = ? WHERE id = ?",
+        (new_status, reminder_id)
+    )
+    conn.commit()
+    conn.close()
+    return redirect(url_for("hospital") + "#reminders")
+    if __name__ == "__main__":
     init_db()
     port = int(os.environ.get("PORT", 5000))
     app.run(host="0.0.0.0", port=port, debug=False)
