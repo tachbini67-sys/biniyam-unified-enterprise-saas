@@ -1560,43 +1560,285 @@ DASHBOARD_TEMPLATE = """<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>{{ t['dash_title'] }}</title>
 <style>
-body { font-family: 'Segoe UI', sans-serif; background: #0b1120; color: #0f172a;color:#e2e8f0; margin: 0; }
-header { background: #1e293b; padding: 14px 20px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #334155; flex-wrap: wrap; gap: 10px; }
-header h1 { margin: 0; font-size: 18px; color: #38bdf8; }
-.nav-group { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.container { max-width: 1280px; margin: 22px auto; padding: 0 18px; }
-.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; margin-bottom: 22px; }
-.stat { background: #1e293b; padding: 18px; border-radius: 12px; border: 1px solid #334155; }
-.stat h3 { margin: 0; font-size: 13px; color: #94a3b8; }
-.stat p { margin: 8px 0 0; font-size: 22px; font-weight: bold; color: #38bdf8; }
-.panel { background: #1e293b; padding: 18px; border-radius: 12px; border: 1px solid #334155; margin-bottom: 18px; overflow-x: auto; }
-.panel h2 { margin-top: 0; font-size: 16px; color: #e2e8f0; border-bottom: 1px solid #334155; padding-bottom: 10px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
-form.inline { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
-input, select { padding: 9px; border-radius: 6px; border: 1px solid #475569; background: #0f172a; color: #fff; }
-button { padding: 9px 15px; background: #0284c7; color: #fff; border: none; border-radius: 6px; cursor: pointer; font-weight: bold; }
-button:hover { background: #0369a1; }
-a.nav-btn { padding: 7px 12px; border-radius: 6px; text-decoration: none; font-size: 12px; font-weight: bold; color: #fff; background: #334155; }
-a.hosp { background: #0284c7; }
-a.store { background: #059669; }
-a.tv { background: #7c3aed; }
-a.saas { background: #d97706; }
-a.logout { background: #dc2626; }
-a.rcpt { background: #334155; color: #38bdf8; padding: 5px 10px; border-radius: 5px; text-decoration: none; font-size: 12px; font-weight: bold; }
-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-th, td { padding: 9px; text-align: start; border-bottom: 1px solid #334155; }
-th { color: #94a3b8; }
-.low-stock { color: #f87171; font-weight: bold; }
-.ok-stock { color: #4ade80; font-weight: bold; }
-.alert { background: #064e3b; color: #6ee7b7; padding: 11px; border-radius: 8px; margin-bottom: 16px; border: 1px solid #059669; }
-.warn { background: #7f1d1d; color: #fecaca; padding: 11px; border-radius: 8px; margin-bottom: 16px; border: 1px solid #dc2626; }
-""" + lang_switcher_css() + """
-@media print {
-  header, form.inline, .nav-group, a.rcpt { display: none !important; }
-  body { background: #fff; color: #000; }
-  .panel, .stat { background: #fff; color: #000; border: 1px solid #ccc; }
-}
+  :root {
+    --bg-dark: #0b0f19;
+    --card-bg: rgba(17, 24, 39, 0.85);
+    --card-border: rgba(255, 255, 255, 0.08);
+    --text-main: #f3f4f6;
+    --text-muted: #9ca3af;
+    --accent-blue: #3b82f6;
+    --accent-cyan: #06b6d4;
+    --accent-green: #10b981;
+  }
+
+  body {
+    background: radial-gradient(circle at top right, #1e293b 0%, var(--bg-dark) 55%);
+    color: var(--text-main);
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    margin: 0;
+    padding: 0;
+    min-height: 100vh;
+  }
+
+  .card, .panel, .widget, .stat-card {
+    background: var(--card-bg) !important;
+    border: 1px solid var(--card-border) !important;
+    border-radius: 14px !important;
+    backdrop-filter: blur(12px);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    transition: transform 0.2s ease, border-color 0.2s ease;
+  }
+
+  .card:hover, .stat-card:hover {
+    transform: translateY(-2px);
+    border-color: rgba(59, 130, 246, 0.4) !important;
+  }
+
+  h1, h2, h3, h4, h5 {
+    color: var(--text-main) !important;
+    letter-spacing: -0.02em;
+  }
+
+  p, small, .text-muted {
+    color: var(--text-muted) !important;
+  }
+
+  .biniai-charts-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+    gap: 20px;
+    margin: 24px 0;
+  }
+
+  .biniai-chart-box {
+    background: var(--card-bg);
+    border: 1px solid var(--card-border);
+    border-radius: 14px;
+    padding: 18px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  }
+
+  .biniai-chart-box h3 {
+    margin: 0 0 12px 0;
+    font-size: 15px;
+    font-weight: 600;
+    color: #e2e8f0;
+  }
 </style>
 </head>
+<!-- ===================================================================== -->
+<!-- BINIAI Enterprise v5.2: Executive Analytics & Inventory Overview     -->
+<!-- Place this code right before the closing </body> tag                  -->
+<!-- ===================================================================== -->
+
+<!-- Chart.js CDN -->
+<script src="https://jsdelivr.net"></script>
+
+<style>
+  :root {
+    --bini-bg-card: #111827;
+    --bini-border: #1f2937;
+    --bini-text-main: #f9fafb;
+    --bini-text-muted: #9ca3af;
+    --bini-accent-blue: #3b82f6;
+    --bini-accent-emerald: #10b981;
+    --bini-accent-purple: #8b5cf6;
+  }
+
+  .bini-analytics-wrapper {
+    display: grid;
+    grid-template-columns: 2fr 1fr;
+    gap: 20px;
+    margin: 24px 0;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  }
+
+  .bini-chart-card {
+    background: var(--bini-bg-card);
+    border: 1px solid var(--bini-border);
+    border-radius: 14px;
+    padding: 20px;
+    box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.4);
+  }
+
+  .bini-chart-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 16px;
+    border-bottom: 1px solid var(--bini-border);
+    padding-bottom: 12px;
+  }
+
+  .bini-chart-title {
+    color: var(--bini-text-main);
+    font-size: 1.05rem;
+    font-weight: 600;
+    margin: 0;
+  }
+
+  .bini-chart-subtitle {
+    color: var(--bini-text-muted);
+    font-size: 0.8rem;
+    margin: 4px 0 0 0;
+  }
+
+  .bini-badge {
+    background: rgba(59, 130, 246, 0.15);
+    color: #60a5fa;
+    padding: 4px 10px;
+    border-radius: 9999px;
+    font-size: 0.75rem;
+    font-weight: 600;
+  }
+
+  .bini-canvas-container {
+    position: relative;
+    height: 300px;
+    width: 100%;
+  }
+
+  @media (max-width: 992px) {
+    .bini-analytics-wrapper {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>
+
+<!-- Analytics HTML Section (ይህንን ክፍል ግራፎቹ እንዲታዩ በሚፈልጉበት የ Dashboard ቦታ ላይ ማስቀመጥ ይችላሉ) -->
+<div class="bini-analytics-wrapper" id="bini-analytics-section">
+  <!-- 1. Executive Revenue & Expense Analytics -->
+  <div class="bini-chart-card">
+    <div class="bini-chart-header">
+      <div>
+        <h3 class="bini-chart-title">Executive Analytics (የገቢ እና ወጪ ትንተና)</h3>
+        <p class="bini-chart-subtitle">የወራት ጠቅላላ ሽያጭ እና የተጣራ ትርፍ አፈጻጸም</p>
+      </div>
+      <span class="bini-badge">v5.2 Live</span>
+    </div>
+    <div class="bini-canvas-container">
+      <canvas id="executiveAnalyticsChart"></canvas>
+    </div>
+  </div>
+
+  <!-- 2. Inventory Stock Overview -->
+  <div class="bini-chart-card">
+    <div class="bini-chart-header">
+      <div>
+        <h3 class="bini-chart-title">Inventory Overview (የዕቃ ክምችት)</h3>
+        <p class="bini-chart-subtitle">የመጋዘን ክምችት ሁኔታ በመቶኛ</p>
+      </div>
+      <span class="bini-badge" style="background: rgba(16, 185, 129, 0.15); color: #34d399;">Stock Health</span>
+    </div>
+    <div class="bini-canvas-container">
+      <canvas id="inventoryOverviewChart"></canvas>
+    </div>
+  </div>
+</div>
+
+<script>
+  document.addEventListener("DOMContentLoaded", function () {
+    // የ Dark Theme መሰረታዊ ቅንብሮች
+    Chart.defaults.color = '#9ca3af';
+    Chart.defaults.borderColor = '#1f2937';
+    Chart.defaults.font.family = "'Inter', sans-serif";
+
+    // ከ Flask/Jinja2 ዳታ ከተላከ ይጠቀማል፣ ካልተላከ ነባሪ (Default) ዳታ ይወስዳል
+    const revenueLabels = {{ chart_labels | default(['መስከረም', 'ጥቅምት', 'ህዳር', 'ታህሳስ', 'ጥር', 'የካቲት']) | tojson }};
+    const revenueData = {{ revenue_series | default([125000, 158000, 142000, 195000, 210000, 248000]) | tojson }};
+    const expenseData = {{ expense_series | default([78000, 85000, 81000, 96000, 102000, 115000]) | tojson }};
+    const inventoryData = {{ inventory_series | default([68, 22, 10]) | tojson }};
+
+    // 1. Executive Analytics Line Chart
+    const execCtx = document.getElementById('executiveAnalyticsChart').getContext('2d');
+    const revenueGradient = execCtx.createLinearGradient(0, 0, 0, 300);
+    revenueGradient.addColorStop(0, 'rgba(59, 130, 246, 0.45)');
+    revenueGradient.addColorStop(1, 'rgba(59, 130, 246, 0.0)');
+
+    new Chart(execCtx, {
+      type: 'line',
+      data: {
+        labels: revenueLabels,
+        datasets: [
+          {
+            label: 'ጠቅላላ ገቢ (Revenue)',
+            data: revenueData,
+            borderColor: '#3b82f6',
+            backgroundColor: revenueGradient,
+            borderWidth: 2.5,
+            fill: true,
+            tension: 0.4,
+            pointBackgroundColor: '#3b82f6',
+            pointRadius: 4
+          },
+          {
+            label: 'ጠቅላላ ወጪ (Expenses)',
+            data: expenseData,
+            borderColor: '#8b5cf6',
+            backgroundColor: 'transparent',
+            borderWidth: 2,
+            borderDash:,
+            tension: 0.4,
+            pointBackgroundColor: '#8b5cf6',
+            pointRadius: 3
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        interaction: { mode: 'index', intersect: false },
+        plugins: {
+          legend: {
+            position: 'top',
+            labels: { usePointStyle: true, padding: 16, color: '#e5e7eb' }
+          }
+        },
+        scales: {
+          y: {
+            beginAtZero: true,
+            grid: { color: 'rgba(31, 41, 55, 0.7)' },
+            ticks: {
+              callback: function (value) {
+                return value.toLocaleString() + ' ETB';
+              }
+            }
+          },
+          x: {
+            grid: { display: false }
+          }
+        }
+      }
+    });
+
+    // 2. Inventory Overview Doughnut Chart
+    const invCtx = document.getElementById('inventoryOverviewChart').getContext('2d');
+    new Chart(invCtx, {
+      type: 'doughnut',
+      data: {
+        labels: ['በበቂ ሁኔታ ያለ (In Stock)', 'እያለቀ ያለ (Low Stock)', 'ያለቀ (Out of Stock)'],
+        datasets: [{
+          data: inventoryData,
+          backgroundColor: ['#10b981', '#f59e0b', '#ef4444'],
+          borderColor: '#111827',
+          borderWidth: 3,
+          hoverOffset: 6
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        cutout: '70%',
+        plugins: {
+          legend: {
+            position: 'bottom',
+            labels: { usePointStyle: true, padding: 14, color: '#e5e7eb' }
+          }
+        }
+      }
+    });
+  });
+</script>
 <body>
 <header>
   <h1>{{ t['app_name'] }} — {{ tenant['org_name'] }} ({{ tenant['tenant_code'] }})</h1>
@@ -1739,6 +1981,220 @@ th { color: #94a3b8; }
   </div>
 </div>
 </body>
+<!-- ===================================================================== -->
+<!-- BINIAI Enterprise v5.2: Executive Analytics & Inventory Overview     -->
+<!-- Place this code right before the closing </body> tag                  -->
+<!-- ===================================================================== -->
+
+<!-- Chart.js CDN -->
+<script src="https://jsdelivr.net"></script>
+
+<style>
+  :root {
+    --bini-bg-card: #111827;
+    --bini-border: #1f2937;
+    --bini-text-main: #f9fafb;
+    --bini-text-muted: #9ca3af;
+    --bini-accent-blue: #3b82f6;
+    --bini-accent-emerald: #10b981;
+    --bini-accent-purple: #8b5cf6;
+  }
+
+  .bini-analytics-wrapper {
+    display: grid;
+    grid-template-columns: 2fr 1fr;
+    gap: 20px;
+    margin: 24px 0;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  }
+
+  .bini-chart-card {
+    background: var(--bini-bg-card);
+    border: 1px solid var(--bini-border);
+    border-radius: 14px;
+    padding: 20px;
+    box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.4);
+  }
+
+  .bini-chart-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 16px;
+    border-bottom: 1px solid var(--bini-border);
+    padding-bottom: 12px;
+  }
+
+  .bini-chart-title {
+    color: var(--bini-text-main);
+    font-size: 1.05rem;
+    font-weight: 600;
+    margin: 0;
+  }
+
+  .bini-chart-subtitle {
+    color: var(--bini-text-muted);
+    font-size: 0.8rem;
+    margin: 4px 0 0 0;
+  }
+
+  .bini-badge {
+    background: rgba(59, 130, 246, 0.15);
+    color: #60a5fa;
+    padding: 4px 10px;
+    border-radius: 9999px;
+    font-size: 0.75rem;
+    font-weight: 600;
+  }
+
+  .bini-canvas-container {
+    position: relative;
+    height: 300px;
+    width: 100%;
+  }
+
+  @media (max-width: 992px) {
+    .bini-analytics-wrapper {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>
+
+<!-- Analytics HTML Section (ይህንን ክፍል ግራፎቹ እንዲታዩ በሚፈልጉበት የ Dashboard ቦታ ላይ ማስቀመጥ ይችላሉ) -->
+<div class="bini-analytics-wrapper" id="bini-analytics-section">
+  <!-- 1. Executive Revenue & Expense Analytics -->
+  <div class="bini-chart-card">
+    <div class="bini-chart-header">
+      <div>
+        <h3 class="bini-chart-title">Executive Analytics (የገቢ እና ወጪ ትንተና)</h3>
+        <p class="bini-chart-subtitle">የወራት ጠቅላላ ሽያጭ እና የተጣራ ትርፍ አፈጻጸም</p>
+      </div>
+      <span class="bini-badge">v5.2 Live</span>
+    </div>
+    <div class="bini-canvas-container">
+      <canvas id="executiveAnalyticsChart"></canvas>
+    </div>
+  </div>
+
+  <!-- 2. Inventory Stock Overview -->
+  <div class="bini-chart-card">
+    <div class="bini-chart-header">
+      <div>
+        <h3 class="bini-chart-title">Inventory Overview (የዕቃ ክምችት)</h3>
+        <p class="bini-chart-subtitle">የመጋዘን ክምችት ሁኔታ በመቶኛ</p>
+      </div>
+      <span class="bini-badge" style="background: rgba(16, 185, 129, 0.15); color: #34d399;">Stock Health</span>
+    </div>
+    <div class="bini-canvas-container">
+      <canvas id="inventoryOverviewChart"></canvas>
+    </div>
+  </div>
+</div>
+
+<script>
+  document.addEventListener("DOMContentLoaded", function () {
+    // የ Dark Theme መሰረታዊ ቅንብሮች
+    Chart.defaults.color = '#9ca3af';
+    Chart.defaults.borderColor = '#1f2937';
+    Chart.defaults.font.family = "'Inter', sans-serif";
+
+    // ከ Flask/Jinja2 ዳታ ከተላከ ይጠቀማል፣ ካልተላከ ነባሪ (Default) ዳታ ይወስዳል
+    const revenueLabels = {{ chart_labels | default(['መስከረም', 'ጥቅምት', 'ህዳር', 'ታህሳስ', 'ጥር', 'የካቲት']) | tojson }};
+    const revenueData = {{ revenue_series | default([125000, 158000, 142000, 195000, 210000, 248000]) | tojson }};
+    const expenseData = {{ expense_series | default([78000, 85000, 81000, 96000, 102000, 115000]) | tojson }};
+    const inventoryData = {{ inventory_series | default([68, 22, 10]) | tojson }};
+
+    // 1. Executive Analytics Line Chart
+    const execCtx = document.getElementById('executiveAnalyticsChart').getContext('2d');
+    const revenueGradient = execCtx.createLinearGradient(0, 0, 0, 300);
+    revenueGradient.addColorStop(0, 'rgba(59, 130, 246, 0.45)');
+    revenueGradient.addColorStop(1, 'rgba(59, 130, 246, 0.0)');
+
+    new Chart(execCtx, {
+      type: 'line',
+      data: {
+        labels: revenueLabels,
+        datasets: [
+          {
+            label: 'ጠቅላላ ገቢ (Revenue)',
+            data: revenueData,
+            borderColor: '#3b82f6',
+            backgroundColor: revenueGradient,
+            borderWidth: 2.5,
+            fill: true,
+            tension: 0.4,
+            pointBackgroundColor: '#3b82f6',
+            pointRadius: 4
+          },
+          {
+            label: 'ጠቅላላ ወጪ (Expenses)',
+            data: expenseData,
+            borderColor: '#8b5cf6',
+            backgroundColor: 'transparent',
+            borderWidth: 2,
+            borderDash:,
+            tension: 0.4,
+            pointBackgroundColor: '#8b5cf6',
+            pointRadius: 3
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        interaction: { mode: 'index', intersect: false },
+        plugins: {
+          legend: {
+            position: 'top',
+            labels: { usePointStyle: true, padding: 16, color: '#e5e7eb' }
+          }
+        },
+        scales: {
+          y: {
+            beginAtZero: true,
+            grid: { color: 'rgba(31, 41, 55, 0.7)' },
+            ticks: {
+              callback: function (value) {
+                return value.toLocaleString() + ' ETB';
+              }
+            }
+          },
+          x: {
+            grid: { display: false }
+          }
+        }
+      }
+    });
+
+    // 2. Inventory Overview Doughnut Chart
+    const invCtx = document.getElementById('inventoryOverviewChart').getContext('2d');
+    new Chart(invCtx, {
+      type: 'doughnut',
+      data: {
+        labels: ['በበቂ ሁኔታ ያለ (In Stock)', 'እያለቀ ያለ (Low Stock)', 'ያለቀ (Out of Stock)'],
+        datasets: [{
+          data: inventoryData,
+          backgroundColor: ['#10b981', '#f59e0b', '#ef4444'],
+          borderColor: '#111827',
+          borderWidth: 3,
+          hoverOffset: 6
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        cutout: '70%',
+        plugins: {
+          legend: {
+            position: 'bottom',
+            labels: { usePointStyle: true, padding: 14, color: '#e5e7eb' }
+          }
+        }
+      }
+    });
+  });
+</script>
+
 </html>"""
 
 HOSPITAL_TEMPLATE = """<!DOCTYPE html>
