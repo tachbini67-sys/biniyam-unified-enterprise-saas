@@ -216,24 +216,207 @@ AI_HOSPITAL_HTML = """
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{{ t['title'] }}</title>
     <style>
-        body { font-family: 'Segoe UI', Tahoma, sans-serif; background: #0b1120; color: #f8fafc; margin: 0; }
-        header { background: #1e293b; padding: 15px 25px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; border-bottom: 1px solid #334155; gap: 10px; }
-        header h1 { margin: 0; font-size: 19px; color: #38bdf8; }
-        .lang-bar a { color: #e2e8f0; text-decoration: none; padding: 6px 10px; border-radius: 6px; background: #0f172a; border: 1px solid #334155; font-size: 12px; margin: 0 2px; display: inline-block; }
-        .lang-bar a.active { background: #0284c7; color: #fff; border-color: #38bdf8; font-weight: bold; }
-        .back-btn { background: #475569; color: #fff; padding: 8px 14px; border-radius: 6px; text-decoration: none; font-size: 13px; font-weight: bold; }
-        .container { max-width: 1240px; margin: 22px auto; padding: 0 20px; }
-        .panel { background: #1e293b; padding: 20px; border-radius: 12px; border: 1px solid #334155; margin-bottom: 22px; }
-        .panel h2 { margin-top: 0; font-size: 17px; color: #38bdf8; border-bottom: 1px solid #334155; padding-bottom: 10px; }
-        form.grid-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin-bottom: 15px; }
-        input, select { padding: 10px; border-radius: 6px; border: 1px solid #475569; background: #0f172a; color: #fff; width: 100%; box-sizing: border-box; }
-        button { padding: 11px 18px; background: #16a34a; color: #fff; border: none; border-radius: 6px; cursor: pointer; font-weight: bold; font-size: 14px; }
-        table { width: 100%; border-collapse: collapse; font-size: 13px; }
-        th, td { padding: 10px; text-align: start; border-bottom: 1px solid #334155; }
-        th { color: #94a3b8; background: #0f172a; }
-        .badge-alert { background: #7f1d1d; color: #fecaca; padding: 4px 8px; border-radius: 5px; font-weight: bold; }
-        .badge-ok { background: #064e3b; color: #6ee7b7; padding: 4px 8px; border-radius: 5px; font-weight: bold; }
-    </style>
+  :root {
+    --bg-main: #0b1120;
+    --bg-card: #1e293b;
+    --bg-input: #0f172a;
+    --border-color: #334155;
+    --accent-blue: #38bdf8;
+    --accent-primary: #0284c7;
+    --text-main: #f8fafc;
+    --text-muted: #94a3b8;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    font-family: 'Segoe UI', Tahoma, system-ui, sans-serif;
+    background: var(--bg-main);
+    color: var(--text-main);
+    margin: 0;
+    line-height: 1.5;
+  }
+
+  header {
+    background: rgba(30, 41, 59, 0.95);
+    backdrop-filter: blur(10px);
+    padding: 15px 25px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    border-bottom: 1px solid var(--border-color);
+    gap: 12px;
+    position: sticky;
+    top: 0;
+    z-index: 100;
+  }
+
+  header h1 {
+    margin: 0;
+    font-size: 19px;
+    color: var(--accent-blue);
+    font-weight: 700;
+  }
+
+  .lang-bar a {
+    color: #e2e8f0;
+    text-decoration: none;
+    padding: 6px 10px;
+    border-radius: 6px;
+    background: var(--bg-input);
+    border: 1px solid var(--border-color);
+    font-size: 12px;
+    margin: 2px;
+    display: inline-block;
+    transition: all 0.2s ease;
+  }
+  .lang-bar a:hover { border-color: var(--accent-blue); color: #fff; }
+  .lang-bar a.active { background: var(--accent-primary); color: #fff; border-color: var(--accent-blue); font-weight: bold; }
+
+  .back-btn {
+    background: #475569;
+    color: #fff;
+    padding: 8px 14px;
+    border-radius: 8px;
+    text-decoration: none;
+    font-size: 13px;
+    font-weight: bold;
+    transition: 0.2s;
+  }
+  .back-btn:hover { background: #64748b; }
+
+  .container { max-width: 1240px; margin: 22px auto; padding: 0 20px; }
+
+  .panel {
+    background: var(--bg-card);
+    padding: 20px;
+    border-radius: 12px;
+    border: 1px solid var(--border-color);
+    margin-bottom: 22px;
+    box-shadow: 0 4px 18px rgba(0, 0, 0, 0.25);
+    overflow-x: auto;
+  }
+
+  .panel h2 {
+    margin-top: 0;
+    font-size: 17px;
+    color: var(--accent-blue);
+    border-bottom: 1px solid var(--border-color);
+    padding-bottom: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  form.grid-form {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: 12px;
+    margin-bottom: 15px;
+  }
+
+  input, select {
+    padding: 10px 12px;
+    border-radius: 8px;
+    border: 1px solid #475569;
+    background: var(--bg-input);
+    color: #fff;
+    width: 100%;
+    outline: none;
+    transition: border-color 0.2s, box-shadow 0.2s;
+  }
+  input:focus, select:focus {
+    border-color: var(--accent-blue);
+    box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.15);
+  }
+
+  button {
+    padding: 11px 18px;
+    background: #16a34a;
+    color: #fff;
+    border: none;
+    border-radius: 8px;
+    cursor: pointer;
+    font-weight: bold;
+    font-size: 14px;
+    transition: background 0.2s, transform 0.1s;
+  }
+  button:hover { background: #15803d; }
+  button:active { transform: scale(0.98); }
+
+  .print-btn {
+    background: #334155;
+    padding: 6px 12px;
+    font-size: 12px;
+  }
+  .print-btn:hover { background: #475569; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { padding: 10px; text-align: start; border-bottom: 1px solid var(--border-color); }
+  th { color: var(--text-muted); background: var(--bg-input); }
+  tr:hover td { background: rgba(56, 189, 248, 0.05); }
+
+  .badge-alert {
+    background: #7f1d1d;
+    color: #fecaca;
+    padding: 4px 8px;
+    border-radius: 5px;
+    font-weight: bold;
+  }
+
+  /* የታችኛውን #hospital-upgrade-panel ወደ ዘመናዊ Dark Theme መቀየር */
+  #hospital-upgrade-panel {
+    max-width: 1240px !important;
+    margin: 0 auto 30px !important;
+    padding: 22px !important;
+    background: var(--bg-card) !important;
+    border: 1px solid var(--border-color) !important;
+    border-radius: 12px !important;
+    color: var(--text-main) !important;
+  }
+  #hospital-upgrade-panel > div:first-child { border-bottom: 1px solid var(--border-color) !important; }
+  #hospital-upgrade-panel h2 { color: var(--accent-blue) !important; }
+  #hospital-upgrade-panel h3 { color: #34d399 !important; font-size: 15px !important; }
+  #hospital-upgrade-panel div[style*="background:#f8f9fa"],
+  #hospital-upgrade-panel div[style*="background:#f8fafc"] {
+    background: var(--bg-input) !important;
+    color: #e2e8f0 !important;
+    border: 1px solid var(--border-color) !important;
+    border-left: 3px solid var(--accent-blue) !important;
+    border-radius: 8px !important;
+    padding: 10px 12px !important;
+    transition: transform 0.2s ease, border-color 0.2s ease;
+  }
+  #hospital-upgrade-panel div[style*="background:#f8f9fa"]:hover,
+  #hospital-upgrade-panel div[style*="background:#f8fafc"]:hover {
+    transform: translateY(-2px);
+    border-color: #34d399 !important;
+  }
+  #hospital-upgrade-panel span { color: var(--text-muted) !important; }
+  #hospital-upgrade-panel div[style*="background:#f1f5f9"] {
+    background: var(--bg-input) !important;
+    border: 1px solid var(--border-color) !important;
+    padding: 16px !important;
+    border-radius: 10px !important;
+  }
+  #hosp-ai-input { background: var(--bg-card) !important; color: #fff !important; border: 1px solid #475569 !important; }
+  #hosp-ai-output { color: #bae6fd !important; background: rgba(15, 23, 42, 0.6); padding: 10px; border-radius: 8px; }
+
+  .dept-search-box {
+    max-width: 380px;
+    margin-bottom: 16px;
+    border: 1px solid var(--accent-blue) !important;
+  }
+
+  @media print {
+    body { background: #fff !important; color: #000 !important; }
+    header, form, button, .lang-bar, #hospital-upgrade-panel { display: none !important; }
+    .panel { background: #fff !important; border: 1px solid #ccc !important; box-shadow: none !important; }
+    th, td { color: #000 !important; border-bottom: 1px solid #ddd !important; }
+  }
+</style>
+
 </head>
 <body>
     <header>
@@ -343,7 +526,39 @@ AI_HOSPITAL_HTML = """
   </select>
   <button onclick="speakTibebPage()" style="padding:6px 14px; border-radius:6px; background:#38bdf8; color:#0f172a; font-weight:bold; border:none; cursor:pointer;">አንብብ (Speak)</button>
   <audio id="tibebAudioPlayer" style="display:none;"></audio>
- 
+ </audio>
+<script>
+  document.addEventListener("DOMContentLoaded", function () {
+    document.querySelectorAll(".panel h2").forEach((h2) => {
+      if (h2.textContent.includes("E-Prescription") || h2.textContent.includes("ላብራቶሪ") || h2.textContent.includes("Lab")) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "print-btn";
+        btn.innerHTML = "🖨️ ፕሪንት (Print)";
+        btn.onclick = () => window.print();
+        h2.appendChild(btn);
+      }
+    });
+
+    const upgradePanel = document.getElementById("hospital-upgrade-panel");
+    if (upgradePanel) {
+      const searchInput = document.createElement("input");
+      searchInput.type = "text";
+      searchInput.className = "dept-search-box";
+      searchInput.placeholder = "🔍 ስፔሻሊስት ወይም የላብራቶሪ ክፍል ይፈልጉ...";
+      const firstSection = upgradePanel.children[1];
+      if (firstSection) upgradePanel.insertBefore(searchInput, firstSection);
+
+      searchInput.addEventListener("input", function () {
+        const term = this.value.toLowerCase().trim();
+        upgradePanel.querySelectorAll('div[style*="grid-template-columns"] > div').forEach((card) => {
+          card.style.display = card.textContent.toLowerCase().includes(term) ? "" : "none";
+        });
+      });
+    }
+  });
+</script>
+
 </body>
 </html>"""
 
@@ -368,41 +583,7 @@ def ai_hospital_page():
         t=TRANSLATIONS[lang],
         lang=lang,
         specialties=S
-<script>
-const DEFAULT_GREETINGS = {
-  am: "እንኳን ወደ ጥበብ ቢኒ AI ሆስፒታል እና የላቦራቶሪ ሲስተም በሰላም መጡ።",
-  om: "Baga gara sirna hospitaalaa fi laaboraatoorii Tibeb Bini AI nagaan dhuftan.",
-  ti: "እንቋዕ ናብ ጥበብ ቢኒ AI ሆስፒታልን ላቦራቶሪን ሲስተም ብደሓን መጻእኩም።",
-  so: "Ku soo dhawaada nidaamka isbitaalka iyo shaybaarka ee Tibeb Bini AI.",
-  aa: "Tibeb Bini AI hospitaala kee laaboraatoorih maknayti fan nagay temeeten.",
-  ar: "مرحباً بكم في نظام مستشفى ومختبر طِبَبْ بيني للذكاء الاصطناعي.",
-  en: "Welcome to the Tibeb Bini AI Hospital and Laboratory Management System."
-};
 
-async function speakTibebPage() {
-  const lang = document.getElementById('tibebLangSelect').value;
-  let textToRead = window.getSelection().toString().trim();
-  
-  if (!textToRead) {
-    textToRead = DEFAULT_GREETINGS[lang] || DEFAULT_GREETINGS.am;
-  }
-
-  try {
-    const res = await fetch('/api/speak', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text: textToRead, lang: lang })
-    });
-    if (!res.ok) throw new Error('የድምጽ ስህተት ተፈጥሯል');
-    const blob = await res.blob();
-    const audio = document.getElementById('tibebAudioPlayer');
-    audio.src = URL.createObjectURL(blob);
-    audio.play();
-  } catch (err) {
-    alert(err.message);
-  }
-}
-</script>
 PECIALTIES_DATA,
         lab_menu=LAB_MENU,
         lab_records=lab_records
