@@ -1755,10 +1755,10 @@ button { background: #0284c7; color: #fff; border: none; padding: 9px 16px; bord
     Chart.defaults.font.family = "'Inter', sans-serif";
 
     // ከ Flask/Jinja2 ዳታ ከተላከ ይጠቀማል፣ ካልተላከ ነባሪ (Default) ዳታ ይወስዳል
-    const revenueLabels = {{ chart_labels | default(['መስከረም', 'ጥቅምት', 'ህዳር', 'ታህሳስ', 'ጥር', 'የካቲት']) | tojson }};
-    const revenueData = {{ revenue_series | default([125000, 158000, 142000, 195000, 210000, 248000]) | tojson }};
-    const expenseData = {{ expense_series | default([78000, 85000, 81000, 96000, 102000, 115000]) | tojson }};
-    const inventoryData = {{ inventory_series | default([68, 22, 10]) | tojson }};
+    const revenueLabels = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun'];
+ const revenueData =[ 125000,158000,142000,189000,215000,248000 ] ;
+ const expenseData =[ 78000,85000,81000,96000,102000,110000 ] ;
+ const inventoryData =[ 68,22,10 ] ;
 
     // 1. Executive Analytics Line Chart
     const execCtx = document.getElementById('executiveAnalyticsChart').getContext('2d');
