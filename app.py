@@ -1644,8 +1644,8 @@ button { background: #0284c7; color: #fff; border: none; padding: 9px 16px; bord
 <!-- ===================================================================== -->
 
 <!-- Chart.js CDN -->
-<script src="https://cdn.jsdelivr.net/npm/chart.Js"></script
-<style>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script
+</style><style>
   :root {
     --bini-bg-card: #111827;
     --bini-border: #1f2937;
