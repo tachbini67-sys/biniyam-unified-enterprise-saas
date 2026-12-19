@@ -1459,7 +1459,7 @@ def lang_switcher_css():
     return """
     .lang-switch { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; background: #0f172a; padding: 4px; border-radius: 8px; border: 1px solid #475569; }
     .lang-btn { padding: 4px 8px; border-radius: 6px; text-decoration: none; font-size: 11px; font-weight: bold; color: #94a3b8; }
-    .lang-btn.active { background: #0284c7; color: #ffffff; }
+    .lang-btn.active { background: #0284c7; color: #1e293b;color:#f8fafc; }
     """
 
 
@@ -1482,7 +1482,7 @@ LOGIN_TEMPLATE = """<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>{{ t['login_title'] }}</title>
 <style>
-body { font-family: 'Segoe UI', sans-serif; background: #0b1120; color: #f8fafc; margin: 0; padding: 20px; }
+body { font-family: 'Segoe UI', sans-serif; background: #0b1120; color: #0f172a;color:#e2e8f0; margin: 0; padding: 20px; }
 .wrap { max-width: 460px; margin: 30px auto; background: #1e293b; padding: 30px; border-radius: 14px; border: 1px solid #334155; }
 .top-bar { display: flex; justify-content: flex-end; margin-bottom: 14px; }
 h2 { margin: 0 0 8px; color: #38bdf8; text-align: center; }
@@ -1527,7 +1527,7 @@ OTP_TEMPLATE = """<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>{{ t['otp_title'] }}</title>
 <style>
-body { font-family: 'Segoe UI', sans-serif; background: #0b1120; color: #f8fafc; margin: 0; padding: 20px; }
+body { font-family: 'Segoe UI', sans-serif; background: #0b1120; color: #0f172a;color:#e2e8f0; margin: 0; padding: 20px; }
 .wrap { max-width: 420px; margin: 40px auto; background: #1e293b; padding: 30px; border-radius: 14px; border: 1px solid #334155; text-align: center; }
 .top-bar { display: flex; justify-content: flex-end; margin-bottom: 12px; }
 h2 { color: #38bdf8; margin-bottom: 8px; }
@@ -1560,7 +1560,7 @@ DASHBOARD_TEMPLATE = """<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>{{ t['dash_title'] }}</title>
 <style>
-body { font-family: 'Segoe UI', sans-serif; background: #0b1120; color: #f8fafc; margin: 0; }
+body { font-family: 'Segoe UI', sans-serif; background: #0b1120; color: #0f172a;color:#e2e8f0; margin: 0; }
 header { background: #1e293b; padding: 14px 20px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #334155; flex-wrap: wrap; gap: 10px; }
 header h1 { margin: 0; font-size: 18px; color: #38bdf8; }
 .nav-group { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
@@ -1748,7 +1748,7 @@ HOSPITAL_TEMPLATE = """<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>{{ t['hosp_title'] }}</title>
 <style>
-body { font-family: 'Segoe UI', sans-serif; background: #0b1120; color: #f8fafc; margin: 0; }
+body { font-family: 'Segoe UI', sans-serif; background: #0b1120; color: #0f172a;color:#e2e8f0; margin: 0; }
 header { background: #1e293b; padding: 14px 20px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #334155; flex-wrap: wrap; gap: 10px; }
 header h1 { margin: 0; font-size: 18px; color: #38bdf8; }
 .nav-group { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
@@ -1898,7 +1898,7 @@ STORE_TEMPLATE = """<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>{{ t['store_title'] }}</title>
 <style>
-body { font-family: 'Segoe UI', sans-serif; background: #0b1120; color: #f8fafc; margin: 0; }
+body { font-family: 'Segoe UI', sans-serif; background: #0b1120; color: #0f172a;color:#e2e8f0; margin: 0; }
 header { background: #1e293b; padding: 14px 20px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #334155; flex-wrap: wrap; gap: 10px; }
 header h1 { margin: 0; font-size: 18px; color: #34d399; }
 .nav-group { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
@@ -1907,7 +1907,7 @@ header h1 { margin: 0; font-size: 18px; color: #34d399; }
 @media (max-width: 860px) { .layout { grid-template-columns: 1fr; } }
 .prod-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; }
 .card { background: #1e293b; padding: 16px; border-radius: 12px; border: 1px solid #334155; }
-.card h3 { margin: 0 0 6px; font-size: 16px; color: #f8fafc; }
+.card h3 { margin: 0 0 6px; font-size: 16px; color: #0f172a;color:#e2e8f0; }
 .price { font-size: 18px; font-weight: bold; color: #38bdf8; margin: 8px 0; }
 .meta { font-size: 12px; color: #94a3b8; margin-bottom: 10px; }
 button { padding: 8px 14px; background: #059669; color: #fff; border: none; border-radius: 6px; cursor: pointer; font-weight: bold; }
@@ -2002,7 +2002,7 @@ REGISTER_TENANT_TEMPLATE = """<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>{{ t['reg_tenant_title'] }}</title>
 <style>
-body { font-family: 'Segoe UI', sans-serif; background: #0b1120; color: #f8fafc; margin: 0; padding: 20px; }
+body { font-family: 'Segoe UI', sans-serif; background: #0b1120; color: #0f172a;color:#e2e8f0; margin: 0; padding: 20px; }
 .wrap { max-width: 540px; margin: 24px auto; background: #1e293b; padding: 28px; border-radius: 14px; border: 1px solid #334155; }
 .top-bar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
 h2 { margin: 0 0 8px; color: #38bdf8; }
@@ -2051,7 +2051,7 @@ SAAS_ADMIN_TEMPLATE = """<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>{{ t['saas_title'] }}</title>
 <style>
-body { font-family: 'Segoe UI', sans-serif; background: #0b1120; color: #f8fafc; margin: 0; }
+body { font-family: 'Segoe UI', sans-serif; background: #0b1120; color: #0f172a;color:#e2e8f0; margin: 0; }
 header { background: #1e293b; padding: 14px 20px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #334155; flex-wrap: wrap; gap: 10px; }
 header h1 { margin: 0; font-size: 18px; color: #fbbf24; }
 .nav-group { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
@@ -2115,7 +2115,7 @@ TV_TEMPLATE = """<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>{{ t['tv_link'] }} - {{ tenant['org_name'] }}</title>
 <style>
-body { font-family: 'Segoe UI', sans-serif; background: #0b1120; color: #f8fafc; margin: 0; padding: 24px; }
+body { font-family: 'Segoe UI', sans-serif; background: #0b1120; color: #0f172a;color:#e2e8f0; margin: 0; padding: 24px; }
 .top { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 20px; }
 .banner { background: #1e293b; border: 2px solid #38bdf8; padding: 18px; border-radius: 12px; font-size: 20px; color: #bae6fd; margin-bottom: 22px; }
 table { width: 100%; border-collapse: collapse; background: #1e293b; border-radius: 12px; overflow: hidden; }
@@ -2146,7 +2146,7 @@ RECEIPT_TEMPLATE = """<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>{{ t['receipt_btn'] }} - {{ sale['receipt_no'] }}</title>
 <style>
-body { font-family: 'Segoe UI', sans-serif; background: #0b1120; color: #f8fafc; padding: 24px; }
+body { font-family: 'Segoe UI', sans-serif; background: #0b1120; color: #0f172a;color:#e2e8f0; padding: 24px; }
 .rcpt-card { max-width: 440px; margin: 0 auto; background: #1e293b; padding: 24px; border-radius: 12px; border: 1px solid #334155; }
 .row { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px dashed #334155; font-size: 14px; }
 button { margin-top: 16px; width: 100%; padding: 10px; background: #0284c7; color: #fff; border: none; border-radius: 8px; font-weight: bold; cursor: pointer; }
@@ -2994,20 +2994,20 @@ def inject_hospital_features(response):
         )
 
         spec_items = "".join(
-            f'<div style="padding:8px 10px;background:#f8f9fa;border-left:3px solid #0d6efd;'
+            f'<div style="padding:8px 10px;background:#0f172a;color:#e2e8f0;border-left:3px solid #0d6efd;'
             f'border-radius:4px;font-size:13px;"><strong>{en}</strong><br>'
             f'<span style="color:#555;font-size:12px;">{am}</span></div>'
             for en, am in HOSPITAL_SPECIALISTS
         )
 
         lab_items = "".join(
-            f'<div style="padding:7px 10px;background:#f8fafc;border:1px solid #cbd5e1;'
+            f'<div style="padding:7px 10px;background:#0f172a;color:#e2e8f0;border:1px solid #cbd5e1;'
             f'border-radius:4px;font-size:12.5px;">{lab}</div>'
             for lab in HOSPITAL_LAB_DEPARTMENTS
         )
 
         widget = f"""
-<div id="hospital-upgrade-panel" dir="{text_dir}" style="max-width:1100px;margin:24px auto;padding:20px;font-family:system-ui,-apple-system,sans-serif;background:#ffffff;border:1px solid #dee2e6;border-radius:12px;box-shadow:0 4px 12px rgba(0,0,0,0.06);">
+<div id="hospital-upgrade-panel" dir="{text_dir}" style="max-width:1100px;margin:24px auto;padding:20px;font-family:system-ui,-apple-system,sans-serif;background:#1e293b;color:#f8fafc;border:1px solid #dee2e6;border-radius:12px;box-shadow:0 4px 12px rgba(0,0,0,0.06);">
   <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;margin-bottom:18px;border-bottom:1px solid #e9ecef;padding-bottom:12px;">
     <h2 style="margin:0;font-size:18px;color:#0f172a;">{title}</h2>
     <div style="display:flex;flex-wrap:wrap;gap:6px;">{lang_btns}</div>
