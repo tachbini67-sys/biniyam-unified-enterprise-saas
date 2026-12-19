@@ -1624,6 +1624,18 @@ DASHBOARD_TEMPLATE = """<!DOCTYPE html>
     font-weight: 600;
     color: #e2e8f0;
   }
+  body { font-family: 'Segoe UI', Tahoma, sans-serif; background: #0b1120; color: #f8fafc; margin: 0; padding: 20px; }
+h1 { color: #38bdf8; font-size: 22px; margin-bottom: 12px; }
+a { color: #38bdf8; text-decoration: none; font-weight: 600; margin-right: 10px; }
+.nav-links, .lang-bar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+.nav-links a { background: #1e293b; padding: 8px 14px; border-radius: 8px; border: 1px solid #334155; font-size: 13px; }
+.stats-grid, .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; margin: 18px 0; }
+.stat-card, .stat, .card { background: #1e293b; border: 1px solid #334155; border-top: 3px solid #38bdf8; border-radius: 12px; padding: 16px; }
+table { width: 100%; border-collapse: collapse; margin: 12px 0 24px; background: #1e293b; border-radius: 10px; overflow: hidden; }
+th, td { padding: 10px 12px; border-bottom: 1px solid #334155; text-align: start; font-size: 13px; }
+th { background: #0f172a; color: #94a3b8; }
+input, select { background: #0f172a; color: #fff; border: 1px solid #475569; padding: 8px 12px; border-radius: 8px; margin: 4px; }
+button { background: #0284c7; color: #fff; border: none; padding: 9px 16px; border-radius: 8px; font-weight: bold; cursor: pointer; }
 </style>
 </head>
 <!-- ===================================================================== -->
