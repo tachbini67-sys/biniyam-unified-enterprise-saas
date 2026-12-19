@@ -1632,8 +1632,7 @@ DASHBOARD_TEMPLATE = """<!DOCTYPE html>
 <!-- ===================================================================== -->
 
 <!-- Chart.js CDN -->
-<script src="https://jsdelivr.net"></script>
-
+<script src="https://cdn.jsdelivr.net/npm/chart.Js"></script
 <style>
   :root {
     --bini-bg-card: #111827;
